@@ -714,6 +714,11 @@ def get_timetable_for_term(term, input_data=None):
         fs for fs in raw_fixed
         if fs.get('term', 'all') in ['all', term]
     ]
+    for fs in data['fixed_slots']:
+        if fs.get('staff_id'):
+            resolved = solver.resolve_staff_id(fs['staff_id'], data.get('staffs', []))
+            if resolved:
+                fs['staff_id'] = resolved
     
     # Inject dummy subjects & staff
     dummy_subjects = [

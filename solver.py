@@ -2,6 +2,34 @@ import json
 import sys
 from ortools.sat.python import cp_model
 
+def resolve_staff_id(t_val, staffs):
+    """
+    Robustly resolves a staff ID that may be an exact ID (e.g. 'COMPUTERSCIENCE_6'),
+    a numeric suffix (e.g. '6' -> 'COMPUTERSCIENCE_6'),
+    or a teacher's full name (e.g. 'Mr. T. Dineshkumar').
+    """
+    if not t_val or str(t_val) in ('None', 'null', 'ST_DUMMY', '', 'ALL'):
+        return None
+    t_str = str(t_val).strip()
+    
+    # 1. Exact match with staff['id']
+    for s in staffs:
+        if str(s.get('id', '')).strip() == t_str:
+            return str(s['id'])
+            
+    # 2. Suffix match (e.g. '6' matches 'COMPUTERSCIENCE_6')
+    for s in staffs:
+        s_id = str(s.get('id', '')).strip()
+        if s_id.endswith(f"_{t_str}") or s_id.endswith(f"_{t_str}."):
+            return s_id
+            
+    # 3. Match by teacher name
+    for s in staffs:
+        if s.get('name', '').strip().lower() == t_str.lower():
+            return str(s['id'])
+            
+    return t_str
+
 def solve_timetable(data):
     """
     Solves the university/school timetable problem using OR-Tools CP-SAT.
@@ -124,7 +152,7 @@ def solve_timetable(data):
     for fs in fixed_slots:
         c_name = fs.get('class_name')
         sub_code = fs.get('subject_code')
-        t_id_fixed = fs.get('staff_id')
+        t_id_fixed = resolve_staff_id(fs.get('staff_id'), staffs)
         try:
             d = int(fs.get('day', 0))
             p = int(fs.get('period', 0))
@@ -625,7 +653,7 @@ def diagnose_component_failure(comp_data, global_data):
         c_name = fs.get('class_name', 'Class')
         d = fs.get('day')
         p = fs.get('period')
-        t_id = fs.get('staff_id')
+        t_id = resolve_staff_id(fs.get('staff_id'), comp_staffs)
         target_cl = next((c for c in comp_classes if c['name'] == c_name), None)
         if not t_id and target_cl:
             for it in target_cl.get('syllabus', []):
@@ -736,7 +764,7 @@ def solve_timetable_scalable(data):
         
     # Also associate staff members with classes if locked via fixed_slots
     for fs in data.get('fixed_slots', []):
-        t_id = fs.get('staff_id')
+        t_id = resolve_staff_id(fs.get('staff_id'), staffs)
         c_name = fs.get('class_name')
         if t_id and c_name and c_name != 'ALL' and c_name in class_staffs:
             class_staffs[c_name].add(str(t_id))
@@ -770,7 +798,10 @@ def solve_timetable_scalable(data):
                         queue.append(o_name)
         components.append(comp)
         
-    print(f"Divided scheduling problem into {len(components)} independent components of classes.")
+    try:
+        print(f"Divided scheduling problem into {len(components)} independent components of classes.")
+    except OSError:
+        pass
     
     # 4. Solve each component independently
     combined_timetable = {}
@@ -800,7 +831,10 @@ def solve_timetable_scalable(data):
         res = solve_timetable(comp_data)
         if res['status'] != 'SUCCESS':
             diag = diagnose_component_failure(comp_data, data)
-            print(f"  Component {idx+1} ({comp_classes[0]['name']}) is INFEASIBLE: {diag.get('message')}")
+            try:
+                print(f"  Component {idx+1} ({comp_classes[0]['name']}) is INFEASIBLE: {diag.get('message')}")
+            except OSError:
+                pass
             return diag
             
         combined_timetable.update(res['timetable'])
