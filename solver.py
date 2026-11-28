@@ -119,25 +119,50 @@ def solve_timetable(data):
                         if v not in class_subject_all_vars[key_cs]:
                             class_subject_all_vars[key_cs].append(v)
 
-    # CONSTRAINT 0: Fixed / Locked Slots (Pre-assignments / Pinning)
+    # CONSTRAINT 0: Fixed / Locked Slots (Pre-assignments / Pinning for Classes and Staff)
     fixed_slots = data.get('fixed_slots', [])
     for fs in fixed_slots:
         c_name = fs.get('class_name')
         sub_code = fs.get('subject_code')
+        t_id_fixed = fs.get('staff_id')
         try:
             d = int(fs.get('day', 0))
             p = int(fs.get('period', 0))
         except (ValueError, TypeError):
             continue
             
-        if any(cl['name'] == c_name for cl in classes):
-            matching_vars = []
-            eligible_staff = subject_staff.get(sub_code, [])
-            for t_id in eligible_staff:
-                if (c_name, d, p, sub_code, t_id) in X:
-                    matching_vars.append(X[(c_name, d, p, sub_code, t_id)])
-            if matching_vars:
-                model.Add(sum(matching_vars) == 1)
+        matching_vars = []
+        
+        # 1. Staff-specific pin (fixed hour for a specific staff member)
+        if t_id_fixed and str(t_id_fixed) not in ('None', 'null', '', 'ALL'):
+            t_str = str(t_id_fixed)
+            if c_name and c_name != 'ALL':
+                # Pinned to specific staff + specific class
+                if sub_code and sub_code != 'ALL':
+                    if (c_name, d, p, sub_code, t_str) in X:
+                        matching_vars.append(X[(c_name, d, p, sub_code, t_str)])
+                else:
+                    # Specific staff + class, any of their subjects in that class
+                    for (c, day, per, sub, t), v in X.items():
+                        if c == c_name and day == d and per == p and str(t) == t_str:
+                            matching_vars.append(v)
+            else:
+                # Pinned to specific staff across ANY class they teach
+                for (c, day, per, sub, t), v in X.items():
+                    if day == d and per == p and str(t) == t_str:
+                        if not sub_code or sub_code == 'ALL' or sub == sub_code:
+                            matching_vars.append(v)
+                            
+        # 2. Class-specific pin (traditional class-based slot)
+        elif c_name and c_name != 'ALL' and sub_code and sub_code != 'ALL':
+            if any(cl['name'] == c_name for cl in classes):
+                eligible_staff = subject_staff.get(sub_code, [])
+                for t_id in eligible_staff:
+                    if (c_name, d, p, sub_code, t_id) in X:
+                        matching_vars.append(X[(c_name, d, p, sub_code, t_id)])
+                        
+        if matching_vars:
+            model.Add(sum(matching_vars) == 1)
 
     # CONSTRAINT 1: No Free Hours & Exactly 1 Subject + 1 Staff per Class per Period
     for cl in classes:
@@ -591,33 +616,33 @@ def diagnose_component_failure(comp_data, global_data):
 
     # 3. Fixed slot collisions within this component
     raw_fixed = global_data.get('fixed_slots', [])
-    fixed_in_comp = [fs for fs in raw_fixed if fs.get('class_name') in comp_class_names]
+    fixed_in_comp = [fs for fs in raw_fixed if fs.get('class_name') in comp_class_names or fs.get('class_name') == 'ALL']
     days_map = {0: "Monday", 1: "Tuesday", 2: "Wednesday", 3: "Thursday", 4: "Friday", 5: "Saturday"}
 
     teacher_time_slots = {}
     for fs in fixed_in_comp:
         sub_code = fs.get('subject_code')
-        c_name = fs.get('class_name')
+        c_name = fs.get('class_name', 'Class')
         d = fs.get('day')
         p = fs.get('period')
+        t_id = fs.get('staff_id')
         target_cl = next((c for c in comp_classes if c['name'] == c_name), None)
-        t_id = None
-        if target_cl:
+        if not t_id and target_cl:
             for it in target_cl.get('syllabus', []):
                 if it.get('subject_code') == sub_code and it.get('staff_id'):
                     t_id = str(it.get('staff_id'))
                     break
-        if t_id and t_id not in ('None', 'null', 'ST_DUMMY', ''):
-            key = (t_id, d, p)
+        if t_id and str(t_id) not in ('None', 'null', 'ST_DUMMY', '', 'ALL'):
+            key = (str(t_id), d, p)
             if key in teacher_time_slots:
                 prev_c = teacher_time_slots[key]
-                t_name = next((s['name'] for s in comp_staffs if str(s['id']) == t_id), t_id)
+                t_name = next((s['name'] for s in comp_staffs if str(s['id']) == str(t_id)), str(t_id))
                 return {
                     'status': 'INFEASIBLE',
                     'error_type': 'FIXED_SLOT_TEACHER_COLLISION',
                     'faulty_staff': t_name,
                     'faulty_classes': [prev_c, c_name],
-                    'message': f"Fixed slot collision: Faculty '{t_name}' is pinned to teach '{prev_c}' and '{c_name}' at the exact same time ({days_map.get(d, d)} Period {p+1})!",
+                    'message': f"Fixed slot collision: Faculty '{t_name}' is pinned to teach multiple classes ({prev_c}, {c_name}) at the exact same time ({days_map.get(d, d)} Period {p+1})!",
                     'solution': f"In Fixed Slots tab, unpin or stagger the overlapping slot for '{t_name}'."
                 }
             teacher_time_slots[key] = c_name
@@ -628,7 +653,7 @@ def diagnose_component_failure(comp_data, global_data):
             "classes": [cl],
             "staffs": comp_staffs,
             "subjects": comp_subjects,
-            "fixed_slots": [fs for fs in fixed_in_comp if fs.get("class_name") == cl['name']]
+            "fixed_slots": [fs for fs in fixed_in_comp if fs.get("class_name") in (cl['name'], 'ALL')]
         }
         single_res = solve_timetable(single_comp_data)
         if single_res['status'] != 'SUCCESS':
@@ -708,6 +733,13 @@ def solve_timetable_scalable(data):
             if t_assigned and str(t_assigned) not in ('None', 'null', 'ST_DUMMY', ''):
                 s_staffs.add(str(t_assigned))
         class_staffs[c_name] = s_staffs
+        
+    # Also associate staff members with classes if locked via fixed_slots
+    for fs in data.get('fixed_slots', []):
+        t_id = fs.get('staff_id')
+        c_name = fs.get('class_name')
+        if t_id and c_name and c_name != 'ALL' and c_name in class_staffs:
+            class_staffs[c_name].add(str(t_id))
         
     # 3. Find connected components of classes
     # Two classes are connected if they share at least one explicitly assigned staff member

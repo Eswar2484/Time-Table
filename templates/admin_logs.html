@@ -757,8 +757,10 @@
                     <table>
                         <thead>
                             <tr>
+                                <th>Type</th>
                                 <th>Class</th>
                                 <th>Subject Code</th>
+                                <th>Faculty</th>
                                 <th>Day</th>
                                 <th>Period</th>
                                 <th>Term</th>
@@ -1244,13 +1246,21 @@
             fixTbody.innerHTML = '';
             const dayNames = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
             if (fixedSlots.length === 0) {
-                fixTbody.innerHTML = `<tr><td colspan="6" style="text-align:center; padding:1.5rem; color:var(--text-muted);">No fixed slots pinned.</td></tr>`;
+                fixTbody.innerHTML = `<tr><td colspan="8" style="text-align:center; padding:1.5rem; color:var(--text-muted);">No fixed slots pinned.</td></tr>`;
             } else {
                 fixedSlots.forEach((fs, idx) => {
+                    const stObj = (collegeData.staffs || []).find(s => s.id === fs.staff_id);
+                    const staffLabel = stObj ? `${stObj.name} (${fs.staff_id})` : (fs.staff_id || '<span style="color:var(--text-muted); font-style:italic;">Auto-allocated</span>');
+                    const isStaffPin = fs.pin_type === 'staff' || (!fs.class_name && fs.staff_id);
+                    const pinBadge = isStaffPin ? 
+                        '<span class="badge" style="background:rgba(124, 58, 237, 0.2); color:#c084fc;">Staff Pin</span>' :
+                        '<span class="badge badge-info">Class Pin</span>';
                     const tr = document.createElement("tr");
                     tr.innerHTML = `
-                        <td><strong>${escapeHtml(fs.class_name)}</strong></td>
-                        <td><code>${escapeHtml(fs.subject_code)}</code></td>
+                        <td>${pinBadge}</td>
+                        <td><strong>${escapeHtml(fs.class_name === 'ALL' ? 'Any Class' : (fs.class_name || '-'))}</strong></td>
+                        <td><code>${escapeHtml(fs.subject_code || 'ALL')}</code></td>
+                        <td>${staffLabel}</td>
                         <td>${dayNames[fs.day] || 'Day ' + fs.day}</td>
                         <td>Period ${parseInt(fs.period) + 1}</td>
                         <td><span class="badge badge-info">${escapeHtml(fs.term || 'all')}</span></td>

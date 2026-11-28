@@ -1362,17 +1362,27 @@ def diagnose_data_internal(data):
         dept_capacity[d] = sum(s.get('max_hours', 0) for s in d_staffs)
         dept_staff_names[d] = ", ".join([s['name'] for s in d_staffs])
 
+    sub_map = {s['code']: s for s in data.get('subjects', [])}
+    staff_map = {str(s['id']): s for s in staffs}
+
     for term_key, term_name in [('syllabus', 'Odd Sem'), ('even_syllabus', 'Even Sem')]:
         dept_demand = {d: 0 for d in departments}
         for cl in classes:
             for item in cl.get(term_key, []):
                 sub_code = item.get('subject_code')
                 hrs = item.get('hours', 0)
-                eligible_staffs = [s for s in staffs if sub_code in s.get('subjects', [])]
-                if eligible_staffs:
-                    primary_dept = eligible_staffs[0].get('department')
-                    if primary_dept in dept_demand:
-                        dept_demand[primary_dept] += hrs
+                assigned_id = str(item.get('staff_id'))
+                
+                if assigned_id in staff_map:
+                    target_dept = staff_map[assigned_id].get('department')
+                else:
+                    sub = sub_map.get(sub_code)
+                    target_dept = sub.get('department') if sub else cl.get('department')
+                
+                if target_dept in dept_demand:
+                    dept_demand[target_dept] += hrs
+                elif 'All' in dept_demand:
+                    dept_demand['All'] += hrs
 
         for d in departments:
             cap = dept_capacity.get(d, 0)
@@ -1441,14 +1451,19 @@ def diagnose_data_internal(data):
         period = fs.get('period')
         term = fs.get('term', 'all')
         
-        eligible_staff_ids = [s['id'] for s in staffs if sub_code in s.get('subjects', [])]
-        if len(eligible_staff_ids) == 1:
-            teacher_id = eligible_staff_ids[0]
-            t_name = next((s['name'] for s in staffs if s['id'] == teacher_id), str(teacher_id))
+        t_id = fs.get('staff_id')
+        if not t_id and sub_code:
+            eligible_staff_ids = [s['id'] for s in staffs if sub_code in s.get('subjects', [])]
+            if len(eligible_staff_ids) == 1:
+                t_id = eligible_staff_ids[0]
+                
+        if t_id and str(t_id) not in ('None', 'null', 'ST_DUMMY', '', 'ALL'):
+            teacher_id = str(t_id)
+            t_name = next((s['name'] for s in staffs if str(s['id']) == teacher_id), teacher_id)
             key = (teacher_id, day, period, term)
             if key not in fixed_by_teacher_time:
                 fixed_by_teacher_time[key] = []
-            fixed_by_teacher_time[key].append((c_name, sub_code, t_name))
+            fixed_by_teacher_time[key].append((c_name or 'Staff Pin', sub_code or 'Subject', t_name))
 
     days_map_name = {0: "Monday", 1: "Tuesday", 2: "Wednesday", 3: "Thursday", 4: "Friday", 5: "Saturday"}
     period_map_name = {0: "Period 1 (09:20-10:10)", 1: "Period 2 (10:10-11:00)", 2: "Period 3 (11:00-11:50)", 3: "Period 4 (12:30-01:10)", 4: "Period 5 (01:10-02:00)"}

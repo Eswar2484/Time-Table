@@ -1253,6 +1253,14 @@
                                     </select>
                                 </div>
                                 <div class="form-group" style="margin-bottom:0;">
+                                    <label for="assign-term-select" style="font-size:0.85rem; margin-bottom:0.3rem;">Semester Term</label>
+                                    <select id="assign-term-select" style="width:100%;" onchange="onAssignTermChange()">
+                                        <option value="odd">Odd Semester (Sem 1, 3, 5)</option>
+                                        <option value="even">Even Semester (Sem 2, 4, 6)</option>
+                                        <option value="both">Both Semesters (Odd & Even)</option>
+                                    </select>
+                                </div>
+                                <div class="form-group" style="margin-bottom:0;">
                                     <label for="assign-subject-select" style="font-size:0.85rem; margin-bottom:0.3rem;">Subject</label>
                                     <select id="assign-subject-select" required style="width:100%;">
                                         <option value="">-- Select Class First --</option>
@@ -1381,26 +1389,38 @@
             <!-- FIXED SLOTS (PINNING) TAB -->
             <div id="tab-fixed-slots" class="tab-content">
                 <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:1.5rem;">
-                    <h2 style="margin-bottom:0; border:none; padding:0;"><i class="fa-solid fa-thumbtack"></i> Fixed Slot Pre-Allocation (Subject Pinning)</h2>
+                    <h2 style="margin-bottom:0; border:none; padding:0;"><i class="fa-solid fa-thumbtack"></i> Fixed Slot Pre-Allocation (Subject & Staff Pinning)</h2>
                 </div>
                 <p style="color: var(--text-muted); margin-bottom: 1.5rem; font-size:0.95rem;">
-                    Lock specific subjects (e.g. Tamil, English, or specific papers) to fixed days and periods for a class. The AI solver will hold these periods permanently fixed and automatically schedule all remaining subjects around them.
+                    Lock specific hours for a <strong>Class</strong> or for a <strong>Faculty Member</strong>. The AI solver will hold these periods permanently fixed and automatically schedule all remaining subjects and faculty hours around them.
                 </p>
 
                 <!-- Form to Add Fixed Slot -->
                 <div style="background:#ffffff; border:1px solid var(--border-color); border-radius:12px; padding:1.5rem; margin-bottom:2rem; box-shadow: 0 1px 3px rgba(0,0,0,0.02);">
-                    <h3 style="color:var(--primary-color); margin-bottom:1.2rem; font-size:1.1rem;"><i class="fa-solid fa-lock"></i> Lock a Subject Slot</h3>
+                    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:1.2rem; flex-wrap:wrap; gap:0.8rem; border-bottom:1px solid var(--border-color); padding-bottom:1rem;">
+                        <h3 id="pin-form-header-title" style="color:var(--primary-color); font-size:1.1rem; margin:0;"><i class="fa-solid fa-lock"></i> Lock Class Subject Slot</h3>
+                        <div style="display:flex; gap:0.5rem;">
+                            <button type="button" class="btn" id="btn-pin-mode-class" onclick="setPinMode('class')" style="background:var(--primary-color); color:#fff; border-color:var(--primary-color); font-size:0.85rem; padding:0.45rem 1rem;">
+                                <i class="fa-solid fa-chalkboard-user"></i> Pin by Class
+                            </button>
+                            <button type="button" class="btn btn-secondary" id="btn-pin-mode-staff" onclick="setPinMode('staff')" style="font-size:0.85rem; padding:0.45rem 1rem;">
+                                <i class="fa-solid fa-user-tie"></i> Pin by Staff
+                            </button>
+                        </div>
+                    </div>
+
                     <form id="form-fixed-slot" onsubmit="addFixedSlot(event)">
-                        <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap:1rem; margin-bottom:1.2rem;">
+                        <!-- Section 1: Pin by Class Fields -->
+                        <div id="pin-section-class" style="display:grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap:1rem; margin-bottom:1.2rem;">
                             <div class="form-group" style="margin:0;">
                                 <label for="fixed-class-select">Select Class</label>
-                                <select id="fixed-class-select" required onchange="populateFixedSubjectDropdown()">
+                                <select id="fixed-class-select" onchange="populateFixedSubjectDropdown()">
                                     <!-- Populated via JS -->
                                 </select>
                             </div>
                             <div class="form-group" style="margin:0;">
                                 <label for="fixed-term-select">Semester Term</label>
-                                <select id="fixed-term-select" required onchange="populateFixedSubjectDropdown()">
+                                <select id="fixed-term-select" onchange="populateFixedSubjectDropdown()">
                                     <option value="odd">Odd Semester</option>
                                     <option value="even">Even Semester</option>
                                     <option value="all">Both Odd & Even</option>
@@ -1408,50 +1428,127 @@
                             </div>
                             <div class="form-group" style="margin:0;">
                                 <label for="fixed-subject-select">Select Subject</label>
-                                <select id="fixed-subject-select" required>
+                                <select id="fixed-subject-select" onchange="populateFixedStaffDropdownForClass()">
                                     <!-- Populated via JS -->
                                 </select>
                             </div>
                             <div class="form-group" style="margin:0;">
+                                <label for="fixed-class-staff-select">Assigned Faculty (Optional)</label>
+                                <select id="fixed-class-staff-select">
+                                    <option value="">Auto-allocate Faculty (Any eligible)</option>
+                                </select>
+                            </div>
+                            <div class="form-group" style="margin:0;">
                                 <label for="fixed-day-select">Select Day</label>
-                                <select id="fixed-day-select" required>
-                                    <option value="0">Monday</option>
-                                    <option value="1">Tuesday</option>
-                                    <option value="2">Wednesday</option>
-                                    <option value="3">Thursday</option>
-                                    <option value="4">Friday</option>
-                                    <option value="5">Saturday</option>
+                                <select id="fixed-day-select">
+                                    <option value="0">Day 1 (Monday)</option>
+                                    <option value="1">Day 2 (Tuesday)</option>
+                                    <option value="2">Day 3 (Wednesday)</option>
+                                    <option value="3">Day 4 (Thursday)</option>
+                                    <option value="4">Day 5 (Friday)</option>
+                                    <option value="5">Day 6 (Saturday)</option>
                                 </select>
                             </div>
                             <div class="form-group" style="margin:0;">
                                 <label for="fixed-period-select">Select Period</label>
-                                <select id="fixed-period-select" required>
-                                    <option value="0">Period 1 (09:20 - 10:10)</option>
-                                    <option value="1">Period 2 (10:10 - 11:00)</option>
-                                    <option value="2">Period 3 (11:00 - 11:50)</option>
-                                    <option value="3">Period 4 (12:30 - 01:10)</option>
-                                    <option value="4">Period 5 (01:10 - 02:00)</option>
+                                <select id="fixed-period-select">
+                                    <option value="0">Hour 1 / Period 1 (09:20 - 10:10)</option>
+                                    <option value="1">Hour 2 / Period 2 (10:10 - 11:00)</option>
+                                    <option value="2">Hour 3 / Period 3 (11:00 - 11:50)</option>
+                                    <option value="3">Hour 4 / Period 4 (12:30 - 01:10)</option>
+                                    <option value="4">Hour 5 / Period 5 (01:10 - 02:00)</option>
                                 </select>
                             </div>
                         </div>
-                        <div style="display:flex; justify-content:flex-end;">
-                            <button type="submit" class="btn btn-primary"><i class="fa-solid fa-lock"></i> Lock Slot</button>
+
+                        <!-- Section 2: Pin by Staff Fields -->
+                        <div id="pin-section-staff" style="display:none; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap:1rem; margin-bottom:1.2rem;">
+                            <div class="form-group" style="margin:0;">
+                                <label for="fixed-staff-select">Select Faculty / Staff</label>
+                                <select id="fixed-staff-select" onchange="populateStaffClassesAndSubjects(); checkStaffSlotCollisionLive();">
+                                    <!-- Populated via JS -->
+                                </select>
+                            </div>
+                            <div class="form-group" style="margin:0;">
+                                <label for="fixed-staff-term-select">Semester Term</label>
+                                <select id="fixed-staff-term-select" onchange="populateStaffClassesAndSubjects(); checkStaffSlotCollisionLive();">
+                                    <option value="odd">Odd Semester</option>
+                                    <option value="even">Even Semester</option>
+                                    <option value="all">Both Odd & Even</option>
+                                </select>
+                            </div>
+                            <div class="form-group" style="margin:0;">
+                                <label for="fixed-staff-class-select">Select Class</label>
+                                <select id="fixed-staff-class-select" onchange="populateStaffSubjectsForClass(); checkStaffSlotCollisionLive();">
+                                    <!-- Populated via JS -->
+                                </select>
+                            </div>
+                            <div class="form-group" style="margin:0;">
+                                <label for="fixed-staff-subject-select">Select Subject</label>
+                                <select id="fixed-staff-subject-select" onchange="checkStaffSlotCollisionLive();">
+                                    <!-- Populated via JS -->
+                                </select>
+                            </div>
+                            <div class="form-group" style="margin:0;">
+                                <label for="fixed-staff-day-select">Select Day</label>
+                                <select id="fixed-staff-day-select" onchange="checkStaffSlotCollisionLive();">
+                                    <option value="0">Day 1 (Monday)</option>
+                                    <option value="1">Day 2 (Tuesday)</option>
+                                    <option value="2">Day 3 (Wednesday)</option>
+                                    <option value="3">Day 4 (Thursday)</option>
+                                    <option value="4">Day 5 (Friday)</option>
+                                    <option value="5">Day 6 (Saturday)</option>
+                                </select>
+                            </div>
+                            <div class="form-group" style="margin:0;">
+                                <label for="fixed-staff-period-select">Select Period</label>
+                                <select id="fixed-staff-period-select" onchange="checkStaffSlotCollisionLive();">
+                                    <option value="0">Hour 1 / Period 1 (09:20 - 10:10)</option>
+                                    <option value="1">Hour 2 / Period 2 (10:10 - 11:00)</option>
+                                    <option value="2">Hour 3 / Period 3 (11:00 - 11:50)</option>
+                                    <option value="3">Hour 4 / Period 4 (12:30 - 01:10)</option>
+                                    <option value="4">Hour 5 / Period 5 (01:10 - 02:00)</option>
+                                </select>
+                            </div>
+                            <div id="fixed-staff-collision-hint" style="grid-column: 1 / -1; min-height: 1.2rem; font-size:0.85rem;"></div>
+                        </div>
+
+                        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.5rem;">
+                            <div style="font-size:0.85rem; color:var(--text-muted);">
+                                <i class="fa-solid fa-circle-info"></i> The solver locks this period and automatically schedules all remaining hours.
+                            </div>
+                            <button type="submit" id="btn-submit-fixed-slot" class="btn btn-primary"><i class="fa-solid fa-lock"></i> Lock Slot</button>
                         </div>
                     </form>
                 </div>
 
-                <!-- Table of Current Fixed Slots -->
+                <!-- Table Filter & Current Fixed Slots -->
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:1rem; flex-wrap:wrap; gap:0.8rem;">
+                    <div style="display:flex; align-items:center; gap:0.6rem;">
+                        <input type="text" id="fixed-slots-search" placeholder="🔍 Filter slots..." oninput="renderFixedSlotsTable()"
+                               style="padding:0.45rem 0.8rem; border:1px solid var(--border-color); border-radius:8px; font-size:0.85rem; outline:none; min-width:200px;">
+                        <select id="fixed-slots-filter-type" onchange="renderFixedSlotsTable()"
+                                style="padding:0.45rem 0.8rem; border:1px solid var(--border-color); border-radius:8px; font-size:0.85rem; outline:none;">
+                            <option value="all">All Fixed Slots</option>
+                            <option value="class">Class Pins Only</option>
+                            <option value="staff">Staff Pins Only</option>
+                        </select>
+                    </div>
+                    <div id="fixed-slots-count-badge" style="font-size:0.85rem; color:var(--text-muted); font-weight:600;"></div>
+                </div>
+
                 <div class="table-responsive">
                     <table>
                         <thead>
                             <tr>
+                                <th style="width:110px;">Pin Type</th>
                                 <th>Class</th>
-                                <th>Term</th>
-                                <th>Subject Code</th>
-                                <th>Subject Name</th>
+                                <th>Faculty / Staff</th>
+                                <th>Subject Code & Name</th>
+                                <th style="width:100px;">Term</th>
                                 <th>Locked Day</th>
                                 <th>Locked Period</th>
-                                <th style="width:100px;">Actions</th>
+                                <th style="width:80px; text-align:center;">Action</th>
                             </tr>
                         </thead>
                         <tbody id="fixed-slots-table-body">
@@ -3378,46 +3475,99 @@
         const daysMapName = {0: "Monday", 1: "Tuesday", 2: "Wednesday", 3: "Thursday", 4: "Friday", 5: "Saturday"};
         const periodMapName = {0: "Period 1 (09:20 - 10:10)", 1: "Period 2 (10:10 - 11:00)", 2: "Period 3 (11:00 - 11:50)", 3: "Period 4 (12:30 - 01:10)", 4: "Period 5 (01:10 - 02:00)"};
 
+        let currentPinMode = 'class';
+
+        function setPinMode(mode) {
+            currentPinMode = mode;
+            const btnClass = document.getElementById("btn-pin-mode-class");
+            const btnStaff = document.getElementById("btn-pin-mode-staff");
+            const secClass = document.getElementById("pin-section-class");
+            const secStaff = document.getElementById("pin-section-staff");
+            const headerTitle = document.getElementById("pin-form-header-title");
+            const btnSubmit = document.getElementById("btn-submit-fixed-slot");
+
+            if (mode === 'class') {
+                btnClass.className = "btn btn-primary";
+                btnClass.style.background = "var(--primary-color)";
+                btnClass.style.color = "#ffffff";
+                btnClass.style.borderColor = "var(--primary-color)";
+                btnStaff.className = "btn btn-secondary";
+                btnStaff.style.background = "";
+                btnStaff.style.color = "";
+                btnStaff.style.borderColor = "";
+                secClass.style.display = "grid";
+                secStaff.style.display = "none";
+                if (headerTitle) headerTitle.innerHTML = '<i class="fa-solid fa-lock"></i> Lock Class Subject Slot';
+                if (btnSubmit) {
+                    btnSubmit.innerHTML = '<i class="fa-solid fa-lock"></i> Lock Class Slot';
+                    btnSubmit.style.background = "var(--primary-color)";
+                    btnSubmit.style.borderColor = "var(--primary-color)";
+                }
+            } else {
+                btnStaff.className = "btn btn-primary";
+                btnStaff.style.background = "#7c3aed";
+                btnStaff.style.color = "#ffffff";
+                btnStaff.style.borderColor = "#7c3aed";
+                btnClass.className = "btn btn-secondary";
+                btnClass.style.background = "";
+                btnClass.style.color = "";
+                btnClass.style.borderColor = "";
+                secClass.style.display = "none";
+                secStaff.style.display = "grid";
+                if (headerTitle) headerTitle.innerHTML = '<i class="fa-solid fa-user-lock"></i> Lock Faculty / Staff Slot';
+                if (btnSubmit) {
+                    btnSubmit.innerHTML = '<i class="fa-solid fa-lock"></i> Lock Staff Slot';
+                    btnSubmit.style.background = "#7c3aed";
+                    btnSubmit.style.borderColor = "#7c3aed";
+                }
+                populateFixedStaffDropdown();
+            }
+        }
+
         function populateFixedClassDropdown() {
             const classSelect = document.getElementById("fixed-class-select");
-            if (!classSelect) return;
-            classSelect.innerHTML = '';
+            if (classSelect) {
+                classSelect.innerHTML = '';
 
-            const groups = {};
-            (appData.classes || []).forEach(cl => {
-                const dept = cl.department || 'General';
-                const sem = cl.semester || 1;
-                const level = cl.level || 'UG';
-                const yearNum = Math.ceil(sem / 2);
-                const key = `${dept}___${level}___${yearNum}`;
-                if (!groups[key]) {
-                    groups[key] = { dept, level, yearNum, classes: [] };
+                const groups = {};
+                (appData.classes || []).forEach(cl => {
+                    const dept = cl.department || 'General';
+                    const sem = cl.semester || 1;
+                    const level = cl.level || 'UG';
+                    const yearNum = Math.ceil(sem / 2);
+                    const key = `${dept}___${level}___${yearNum}`;
+                    if (!groups[key]) {
+                        groups[key] = { dept, level, yearNum, classes: [] };
+                    }
+                    groups[key].classes.push(cl.name);
+                });
+
+                const bulkGroup = document.createElement("optgroup");
+                bulkGroup.label = "── ALL SECTIONS (BULK LOCK BY UG/PG) ──";
+                for (const k in groups) {
+                    const g = groups[k];
+                    const opt = document.createElement("option");
+                    opt.value = `ALL:${g.level}:${g.dept}:${g.yearNum}`;
+                    opt.innerText = `ALL SECTIONS: ${g.level} ${g.dept} (${g.yearNum}${g.yearNum===1?'st':g.yearNum===2?'nd':'rd'} Year - ${g.classes.length} Section${g.classes.length>1?'s':''}: ${g.classes.join(', ')})`;
+                    bulkGroup.appendChild(opt);
                 }
-                groups[key].classes.push(cl.name);
-            });
+                classSelect.appendChild(bulkGroup);
 
-            const bulkGroup = document.createElement("optgroup");
-            bulkGroup.label = "── ALL SECTIONS (BULK LOCK BY UG/PG) ──";
-            for (const k in groups) {
-                const g = groups[k];
-                const opt = document.createElement("option");
-                opt.value = `ALL:${g.level}:${g.dept}:${g.yearNum}`;
-                opt.innerText = `ALL SECTIONS: ${g.level} ${g.dept} (${g.yearNum}${g.yearNum===1?'st':g.yearNum===2?'nd':'rd'} Year - ${g.classes.length} Section${g.classes.length>1?'s':''}: ${g.classes.join(', ')})`;
-                bulkGroup.appendChild(opt);
+                const indGroup = document.createElement("optgroup");
+                indGroup.label = "── INDIVIDUAL CLASS SECTIONS ──";
+                (appData.classes || []).forEach(cl => {
+                    const opt = document.createElement("option");
+                    opt.value = cl.name;
+                    opt.innerText = cl.name;
+                    indGroup.appendChild(opt);
+                });
+                classSelect.appendChild(indGroup);
+
+                populateFixedSubjectDropdown();
             }
-            classSelect.appendChild(bulkGroup);
 
-            const indGroup = document.createElement("optgroup");
-            indGroup.label = "── INDIVIDUAL CLASS SECTIONS ──";
-            (appData.classes || []).forEach(cl => {
-                const opt = document.createElement("option");
-                opt.value = cl.name;
-                opt.innerText = cl.name;
-                indGroup.appendChild(opt);
-            });
-            classSelect.appendChild(indGroup);
-
-            populateFixedSubjectDropdown();
+            // Also keep staff dropdown updated
+            populateFixedStaffDropdown();
         }
 
         function populateFixedSubjectDropdown() {
@@ -3466,6 +3616,246 @@
                     subSelect.appendChild(opt);
                 });
             }
+
+            populateFixedStaffDropdownForClass();
+        }
+
+        function populateFixedStaffDropdownForClass() {
+            const staffSelect = document.getElementById("fixed-class-staff-select");
+            if (!staffSelect) return;
+            staffSelect.innerHTML = '<option value="">Auto-allocate Faculty (Any eligible)</option>';
+
+            const classVal = document.getElementById("fixed-class-select") ? document.getElementById("fixed-class-select").value : '';
+            const subCode = document.getElementById("fixed-subject-select") ? document.getElementById("fixed-subject-select").value : '';
+            const term = document.getElementById("fixed-term-select") ? document.getElementById("fixed-term-select").value : 'odd';
+
+            if (!subCode) return;
+
+            const eligibleStaffIds = new Set();
+            (appData.staffs || []).forEach(s => {
+                if ((s.subjects || []).includes(subCode)) {
+                    eligibleStaffIds.add(s.id);
+                }
+            });
+
+            // Check if specifically assigned in class syllabus
+            if (!classVal.startsWith("ALL:")) {
+                const cl = (appData.classes || []).find(c => c.name === classVal);
+                if (cl) {
+                    const syllabus = (term === 'even') ? (cl.even_syllabus || []) : (cl.syllabus || []);
+                    syllabus.forEach(it => {
+                        if (it.subject_code === subCode && it.staff_id) {
+                            eligibleStaffIds.add(String(it.staff_id));
+                        }
+                    });
+                }
+            }
+
+            eligibleStaffIds.forEach(sid => {
+                const s = (appData.staffs || []).find(st => String(st.id) === String(sid));
+                if (s) {
+                    const opt = document.createElement("option");
+                    opt.value = s.id;
+                    opt.innerText = `${s.name} (${s.id})`;
+                    staffSelect.appendChild(opt);
+                }
+            });
+        }
+
+        function populateFixedStaffDropdown() {
+            const staffSelect = document.getElementById("fixed-staff-select");
+            if (!staffSelect) return;
+            staffSelect.innerHTML = '';
+
+            const staffs = (appData.staffs || []).slice().sort((a, b) => a.name.localeCompare(b.name));
+            staffs.forEach(s => {
+                const opt = document.createElement("option");
+                opt.value = s.id;
+                opt.innerText = `${s.name} (${s.id}) - ${s.department}`;
+                staffSelect.appendChild(opt);
+            });
+
+            populateStaffClassesAndSubjects();
+        }
+
+        function populateStaffClassesAndSubjects() {
+            const staffId = document.getElementById("fixed-staff-select") ? document.getElementById("fixed-staff-select").value : '';
+            const term = document.getElementById("fixed-staff-term-select") ? document.getElementById("fixed-staff-term-select").value : 'odd';
+            const classSelect = document.getElementById("fixed-staff-class-select");
+            if (!classSelect) return;
+            classSelect.innerHTML = '';
+
+            const staffObj = (appData.staffs || []).find(s => String(s.id) === String(staffId));
+            const staffEligibleSubjects = staffObj ? (staffObj.subjects || []) : [];
+
+            // Option 1: Any Class
+            const anyOpt = document.createElement("option");
+            anyOpt.value = "ALL";
+            anyOpt.innerText = "ALL: Any Assigned Class (Solver allocates class)";
+            classSelect.appendChild(anyOpt);
+
+            // Separate classes into taught vs others
+            const taughtClasses = [];
+            const otherClasses = [];
+
+            (appData.classes || []).forEach(cl => {
+                let syllabus = [];
+                if (term === 'odd') syllabus = cl.syllabus || [];
+                else if (term === 'even') syllabus = cl.even_syllabus || [];
+                else syllabus = [...(cl.syllabus || []), ...(cl.even_syllabus || [])];
+
+                const isTaught = syllabus.some(it =>
+                    String(it.staff_id) === String(staffId) ||
+                    staffEligibleSubjects.includes(it.subject_code)
+                );
+                if (isTaught) {
+                    taughtClasses.push(cl.name);
+                } else {
+                    otherClasses.push(cl.name);
+                }
+            });
+
+            if (taughtClasses.length > 0) {
+                const grp = document.createElement("optgroup");
+                grp.label = "── CLASSES TAUGHT BY THIS FACULTY ──";
+                taughtClasses.forEach(cName => {
+                    const opt = document.createElement("option");
+                    opt.value = cName;
+                    opt.innerText = cName;
+                    grp.appendChild(opt);
+                });
+                classSelect.appendChild(grp);
+            }
+
+            if (otherClasses.length > 0) {
+                const grp = document.createElement("optgroup");
+                grp.label = taughtClasses.length > 0 ? "── ALL OTHER CLASSES IN COLLEGE ──" : "── ALL CLASSES ──";
+                otherClasses.forEach(cName => {
+                    const opt = document.createElement("option");
+                    opt.value = cName;
+                    opt.innerText = cName;
+                    grp.appendChild(opt);
+                });
+                classSelect.appendChild(grp);
+            }
+
+            populateStaffSubjectsForClass();
+        }
+
+        function populateStaffSubjectsForClass() {
+            const staffId = document.getElementById("fixed-staff-select") ? document.getElementById("fixed-staff-select").value : '';
+            const classVal = document.getElementById("fixed-staff-class-select") ? document.getElementById("fixed-staff-class-select").value : 'ALL';
+            const term = document.getElementById("fixed-staff-term-select") ? document.getElementById("fixed-staff-term-select").value : 'odd';
+            const subSelect = document.getElementById("fixed-staff-subject-select");
+            if (!subSelect) return;
+            subSelect.innerHTML = '';
+
+            const staffObj = (appData.staffs || []).find(s => String(s.id) === String(staffId));
+            const staffEligibleCodes = staffObj ? (staffObj.subjects || []) : [];
+
+            // Option 1: Any Subject
+            const anyOpt = document.createElement("option");
+            anyOpt.value = "ALL";
+            anyOpt.innerText = "ALL: Any Subject taught by this faculty";
+            subSelect.appendChild(anyOpt);
+
+            const classSyllabusCodes = [];
+            const deptSubjectCodes = [];
+            const facultySubjectCodes = [];
+            const otherSubjectCodes = [];
+
+            if (classVal !== 'ALL') {
+                const cl = (appData.classes || []).find(c => c.name === classVal);
+                if (cl) {
+                    let syllabus = [];
+                    if (term === 'odd') syllabus = cl.syllabus || [];
+                    else if (term === 'even') syllabus = cl.even_syllabus || [];
+                    else syllabus = [...(cl.syllabus || []), ...(cl.even_syllabus || [])];
+
+                    syllabus.forEach(it => {
+                        if (it.subject_code && !classSyllabusCodes.includes(it.subject_code)) {
+                            classSyllabusCodes.push(it.subject_code);
+                        }
+                    });
+
+                    // Subjects matching class department
+                    (appData.subjects || []).forEach(sub => {
+                        if (sub.department === cl.department && !classSyllabusCodes.includes(sub.code)) {
+                            deptSubjectCodes.push(sub.code);
+                        }
+                    });
+                }
+            }
+
+            // Faculty's assigned subjects
+            (staffEligibleCodes || []).forEach(code => {
+                if (!classSyllabusCodes.includes(code) && !deptSubjectCodes.includes(code) && !facultySubjectCodes.includes(code)) {
+                    facultySubjectCodes.push(code);
+                }
+            });
+
+            // All other subjects
+            (appData.subjects || []).forEach(sub => {
+                if (!classSyllabusCodes.includes(sub.code) && !deptSubjectCodes.includes(sub.code) && !facultySubjectCodes.includes(sub.code) && !otherSubjectCodes.includes(sub.code)) {
+                    otherSubjectCodes.push(sub.code);
+                }
+            });
+
+            if (classSyllabusCodes.length > 0) {
+                const grp = document.createElement("optgroup");
+                grp.label = "── SUBJECTS IN THIS CLASS SYLLABUS ──";
+                classSyllabusCodes.forEach(code => {
+                    const subObj = (appData.subjects || []).find(s => s.code === code);
+                    const subName = subObj ? subObj.name : code;
+                    const opt = document.createElement("option");
+                    opt.value = code;
+                    opt.innerText = `${code} - ${subName}`;
+                    grp.appendChild(opt);
+                });
+                subSelect.appendChild(grp);
+            }
+
+            if (deptSubjectCodes.length > 0) {
+                const grp = document.createElement("optgroup");
+                grp.label = "── CLASS DEPARTMENT SUBJECTS ──";
+                deptSubjectCodes.forEach(code => {
+                    const subObj = (appData.subjects || []).find(s => s.code === code);
+                    const subName = subObj ? subObj.name : code;
+                    const opt = document.createElement("option");
+                    opt.value = code;
+                    opt.innerText = `${code} - ${subName}`;
+                    grp.appendChild(opt);
+                });
+                subSelect.appendChild(grp);
+            }
+
+            if (facultySubjectCodes.length > 0) {
+                const grp = document.createElement("optgroup");
+                grp.label = "── FACULTY ASSIGNED SUBJECTS ──";
+                facultySubjectCodes.forEach(code => {
+                    const subObj = (appData.subjects || []).find(s => s.code === code);
+                    const subName = subObj ? subObj.name : code;
+                    const opt = document.createElement("option");
+                    opt.value = code;
+                    opt.innerText = `${code} - ${subName}`;
+                    grp.appendChild(opt);
+                });
+                subSelect.appendChild(grp);
+            }
+
+            if (otherSubjectCodes.length > 0) {
+                const grp = document.createElement("optgroup");
+                grp.label = "── ALL OTHER AVAILABLE SUBJECTS ──";
+                otherSubjectCodes.forEach(code => {
+                    const subObj = (appData.subjects || []).find(s => s.code === code);
+                    const subName = subObj ? subObj.name : code;
+                    const opt = document.createElement("option");
+                    opt.value = code;
+                    opt.innerText = `${code} - ${subName}`;
+                    grp.appendChild(opt);
+                });
+                subSelect.appendChild(grp);
+            }
         }
 
         function renderFixedSlotsTable() {
@@ -3474,89 +3864,269 @@
             tbody.innerHTML = '';
 
             const fixedSlots = appData.fixed_slots || [];
-            if (fixedSlots.length === 0) {
-                tbody.innerHTML = `<tr><td colspan="7" style="text-align:center; font-style:italic; padding:2rem;">No fixed slots pinned yet. Use the form above to lock specific subject periods.</td></tr>`;
+            const filterType = document.getElementById("fixed-slots-filter-type") ? document.getElementById("fixed-slots-filter-type").value : 'all';
+            const searchKeyword = document.getElementById("fixed-slots-search") ? document.getElementById("fixed-slots-search").value.toLowerCase().trim() : '';
+
+            // Update stats badge
+            const classPinCount = fixedSlots.filter(fs => fs.pin_type !== 'staff' && !fs.staff_id).length;
+            const staffPinCount = fixedSlots.filter(fs => fs.pin_type === 'staff' || fs.staff_id).length;
+            const countBadge = document.getElementById("fixed-slots-count-badge");
+            if (countBadge) {
+                countBadge.innerText = `${fixedSlots.length} Total (${classPinCount} Class Pins, ${staffPinCount} Staff Pins)`;
+            }
+
+            let filtered = fixedSlots.filter(fs => {
+                if (filterType === 'class' && (fs.pin_type === 'staff' || (!fs.class_name && fs.staff_id))) return false;
+                if (filterType === 'staff' && fs.pin_type !== 'staff' && !fs.staff_id) return false;
+                if (searchKeyword) {
+                    const stObj = (appData.staffs || []).find(s => s.id === fs.staff_id);
+                    const stName = stObj ? stObj.name.toLowerCase() : '';
+                    const cName = (fs.class_name || '').toLowerCase();
+                    const subCode = (fs.subject_code || '').toLowerCase();
+                    if (!cName.includes(searchKeyword) && !stName.includes(searchKeyword) && !subCode.includes(searchKeyword)) {
+                        return false;
+                    }
+                }
+                return true;
+            });
+
+            if (filtered.length === 0) {
+                tbody.innerHTML = `<tr><td colspan="8" style="text-align:center; font-style:italic; padding:2rem; color:var(--text-muted);">No matching fixed slots found. Use the form above to pin class or faculty periods.</td></tr>`;
                 return;
             }
 
-            fixedSlots.forEach(fs => {
+            filtered.forEach(fs => {
                 const subObj = (appData.subjects || []).find(s => s.code === fs.subject_code);
-                const subName = subObj ? subObj.name : fs.subject_code;
+                const subName = fs.subject_code === 'ALL' ? 'Any Assigned Subject' : (subObj ? subObj.name : fs.subject_code);
+                const staffObj = (appData.staffs || []).find(s => String(s.id) === String(fs.staff_id));
+                const staffName = staffObj ? `${staffObj.name} (${fs.staff_id})` : (fs.staff_id ? fs.staff_id : '<span style="color:var(--text-muted); font-style:italic;">Auto-allocated</span>');
                 const dayStr = daysMapName[fs.day] || `Day ${fs.day}`;
                 const periodStr = periodMapName[fs.period] || `Period ${fs.period + 1}`;
                 const termStr = fs.term === 'odd' ? 'Odd Sem' : (fs.term === 'even' ? 'Even Sem' : 'Both Semesters');
 
+                const isStaffPin = fs.pin_type === 'staff' || (!fs.class_name && fs.staff_id);
+                const pinBadge = isStaffPin ?
+                    `<span class="badge" style="background:rgba(124, 58, 237, 0.12); color:#7c3aed; border:1px solid rgba(124, 58, 237, 0.3);"><i class="fa-solid fa-user-tie"></i> Staff Pin</span>` :
+                    `<span class="badge badge-info"><i class="fa-solid fa-chalkboard-user"></i> Class Pin</span>`;
+
                 const tr = document.createElement("tr");
                 tr.innerHTML = `
-                    <td><strong>${fs.class_name}</strong></td>
+                    <td>${pinBadge}</td>
+                    <td><strong>${fs.class_name === 'ALL' ? '<span style="color:var(--text-muted);">Any of staff\'s classes</span>' : (fs.class_name || '-')}</strong></td>
+                    <td><strong>${staffName}</strong></td>
+                    <td><code>${fs.subject_code || 'ALL'}</code> - ${subName}</td>
                     <td><span class="badge badge-cyan">${termStr}</span></td>
-                    <td><strong>${fs.subject_code}</strong></td>
-                    <td>${subName}</td>
                     <td><span class="badge badge-green"><i class="fa-solid fa-calendar-day"></i> ${dayStr}</span></td>
                     <td><span class="badge badge-green"><i class="fa-solid fa-clock"></i> ${periodStr}</span></td>
-                    <td>
-                        <div class="action-btns">
-                            <button class="btn-icon btn-delete" onclick="deleteFixedSlot('${fs.id}')" title="Unlock Slot"><i class="fa-solid fa-trash"></i></button>
-                        </div>
+                    <td style="text-align:center;">
+                        <button class="btn-icon btn-delete" onclick="deleteFixedSlot('${fs.id}')" title="Unlock Slot"><i class="fa-solid fa-trash"></i></button>
                     </td>
                 `;
                 tbody.appendChild(tr);
             });
         }
 
-        function addFixedSlot(e) {
-            e.preventDefault();
-            const classVal = document.getElementById("fixed-class-select").value;
-            const term = document.getElementById("fixed-term-select").value;
-            const subjectCode = document.getElementById("fixed-subject-select").value;
-            const day = parseInt(document.getElementById("fixed-day-select").value);
-            const period = parseInt(document.getElementById("fixed-period-select").value);
+        function findStaffCollision(staffId, term, day, period, targetClassName = '') {
+            if (!staffId || day === undefined || period === undefined) return null;
+            const fixedSlots = appData.fixed_slots || [];
+            
+            for (let fs of fixedSlots) {
+                if (parseInt(fs.day) !== parseInt(day) || parseInt(fs.period) !== parseInt(period)) continue;
+                
+                const termOverlap = (fs.term === 'all' || term === 'all' || fs.term === term);
+                if (!termOverlap) continue;
+                
+                // Direct staff pin
+                if (fs.staff_id && String(fs.staff_id) === String(staffId)) {
+                    if (fs.class_name === targetClassName) {
+                        return { conflictClass: fs.class_name, conflictSub: fs.subject_code, conflictTerm: fs.term, isSelfDuplicate: true };
+                    } else {
+                        return { conflictClass: fs.class_name, conflictSub: fs.subject_code, conflictTerm: fs.term };
+                    }
+                }
+                
+                // Indirect class pin where this staff teaches the subject
+                if (fs.class_name && fs.class_name !== targetClassName) {
+                    const cl = (appData.classes || []).find(c => c.name === fs.class_name);
+                    if (cl) {
+                        const termsToCheck = (term === 'even') ? ['even_syllabus'] : ((term === 'odd') ? ['syllabus'] : ['syllabus', 'even_syllabus']);
+                        for (let tKey of termsToCheck) {
+                            const syl = cl[tKey] || [];
+                            const taughtByThisStaff = syl.some(item => 
+                                item.subject_code === fs.subject_code && String(item.staff_id) === String(staffId)
+                            );
+                            if (taughtByThisStaff) {
+                                return { conflictClass: fs.class_name, conflictSub: fs.subject_code, conflictTerm: tKey === 'even_syllabus' ? 'even' : 'odd' };
+                            }
+                        }
+                    }
+                }
+            }
+            return null;
+        }
 
-            if (!classVal || !subjectCode) {
-                alert("Please select a valid class and subject!");
+        function checkStaffSlotCollisionLive() {
+            const hintEl = document.getElementById("fixed-staff-collision-hint");
+            if (!hintEl) return;
+            const staffId = document.getElementById("fixed-staff-select") ? document.getElementById("fixed-staff-select").value : '';
+            const term = document.getElementById("fixed-staff-term-select") ? document.getElementById("fixed-staff-term-select").value : 'odd';
+            const classVal = document.getElementById("fixed-staff-class-select") ? document.getElementById("fixed-staff-class-select").value : '';
+            const day = document.getElementById("fixed-staff-day-select") ? parseInt(document.getElementById("fixed-staff-day-select").value) : 0;
+            const period = document.getElementById("fixed-staff-period-select") ? parseInt(document.getElementById("fixed-staff-period-select").value) : 0;
+
+            if (!staffId) {
+                hintEl.innerHTML = '';
                 return;
             }
 
+            const staffObj = (appData.staffs || []).find(s => String(s.id) === String(staffId));
+            const staffName = staffObj ? staffObj.name : 'Faculty';
+            const dayName = daysMapName[day] || `Day ${day}`;
+            const periodName = periodMapName[period] || `Period ${period + 1}`;
+            const termName = term === 'odd' ? 'Odd Sem' : (term === 'even' ? 'Even Sem' : 'Both Semesters');
+
+            const conflict = findStaffCollision(staffId, term, day, period, classVal);
+            if (conflict) {
+                if (conflict.isSelfDuplicate) {
+                    hintEl.innerHTML = `<span style="color:#e53e3e;"><i class="fa-solid fa-triangle-exclamation"></i> <strong>Already Pinned:</strong> ${staffName} already has this slot locked on ${dayName} ${periodName} (${conflict.conflictTerm}).</span>`;
+                } else {
+                    hintEl.innerHTML = `<span style="color:#e53e3e;"><i class="fa-solid fa-triangle-exclamation"></i> <strong>Time Clash!</strong> ${staffName} is already locked to teach <strong>${conflict.conflictClass}</strong> (${conflict.conflictSub}) on ${dayName} ${periodName} in <strong>${conflict.conflictTerm} semester</strong>!</span>`;
+                }
+            } else {
+                hintEl.innerHTML = `<span style="color:#10b981;"><i class="fa-solid fa-circle-check"></i> ${staffName} is free on ${dayName} ${periodName} (${termName}).</span>`;
+            }
+        }
+
+        function addFixedSlot(e) {
+            e.preventDefault();
             appData.fixed_slots = appData.fixed_slots || [];
 
-            let targetClasses = [];
-            if (classVal.startsWith("ALL:")) {
-                const parts = classVal.split(":");
-                const level = parts[1];
-                const dept = parts[2];
-                const yr = parseInt(parts[3]);
-                targetClasses = (appData.classes || []).filter(c => (c.level || 'UG') === level && c.department === dept && Math.ceil((c.semester || 1) / 2) === yr).map(c => c.name);
-            } else {
-                targetClasses = [classVal];
-            }
+            if (currentPinMode === 'staff') {
+                const staffId = document.getElementById("fixed-staff-select").value;
+                const term = document.getElementById("fixed-staff-term-select").value;
+                const classVal = document.getElementById("fixed-staff-class-select").value;
+                const subjectCode = document.getElementById("fixed-staff-subject-select").value;
+                const day = parseInt(document.getElementById("fixed-staff-day-select").value);
+                const period = parseInt(document.getElementById("fixed-staff-period-select").value);
 
-            let addedCount = 0;
-            targetClasses.forEach(cName => {
-                const duplicate = appData.fixed_slots.find(fs => 
-                    fs.class_name === cName &&
-                    fs.day === day &&
-                    fs.period === period &&
-                    (fs.term === 'all' || term === 'all' || fs.term === term)
-                );
-                if (!duplicate) {
-                    appData.fixed_slots.push({
-                        id: "fs_" + Date.now() + "_" + Math.random().toString(36).substr(2, 4),
-                        class_name: cName,
-                        subject_code: subjectCode,
-                        day,
-                        period,
-                        term
-                    });
-                    addedCount++;
+                if (!staffId) {
+                    alert("Please select a valid faculty member!");
+                    return;
                 }
-            });
 
-            if (addedCount > 0) {
-                logMessage(`Locked fixed slot for ${addedCount} section(s) (${targetClasses.join(', ')}) - ${subjectCode} on ${daysMapName[day]} ${periodMapName[period]}.`, "success");
+                const staffObj = (appData.staffs || []).find(s => String(s.id) === String(staffId));
+                const staffName = staffObj ? staffObj.name : staffId;
+
+                // Check for collision using findStaffCollision
+                const conflict = findStaffCollision(staffId, term, day, period, classVal);
+                if (conflict) {
+                    if (conflict.isSelfDuplicate) {
+                        alert(`Faculty '${staffName}' already has this exact slot locked on ${daysMapName[day]} ${periodMapName[period]}!`);
+                    } else {
+                        alert(`Cannot lock slot: Faculty '${staffName}' is already locked to teach class '${conflict.conflictClass}' (${conflict.conflictSub}) on ${daysMapName[day]} ${periodMapName[period]} in ${conflict.conflictTerm} semester!\n\nPlease select another period or change the semester term.`);
+                    }
+                    return;
+                }
+
+                appData.fixed_slots.push({
+                    id: "fs_" + Date.now() + "_" + Math.random().toString(36).substr(2, 4),
+                    pin_type: 'staff',
+                    staff_id: staffId,
+                    class_name: classVal,
+                    subject_code: subjectCode,
+                    day: day,
+                    period: period,
+                    term: term
+                });
+
+                // Auto-sync class syllabus and staff assignments if specific class & subject selected
+                if (classVal !== 'ALL' && subjectCode !== 'ALL') {
+                    const targetCl = (appData.classes || []).find(c => c.name === classVal);
+                    if (targetCl) {
+                        const termKeys = term === 'all' ? ['syllabus', 'even_syllabus'] : (term === 'odd' ? ['syllabus'] : ['even_syllabus']);
+                        termKeys.forEach(tKey => {
+                            if (!targetCl[tKey]) targetCl[tKey] = [];
+                            const existing = targetCl[tKey].find(it => it.subject_code === subjectCode);
+                            if (existing) {
+                                if (!existing.staff_id || String(existing.staff_id) === 'ST_DUMMY' || String(existing.staff_id) === 'null') {
+                                    existing.staff_id = staffId;
+                                }
+                            } else {
+                                targetCl[tKey].push({
+                                    subject_code: subjectCode,
+                                    hours: 2,
+                                    staff_id: staffId,
+                                    curriculum_hours: 2
+                                });
+                            }
+                        });
+                    }
+                    if (staffObj && !staffObj.subjects.includes(subjectCode)) {
+                        staffObj.subjects.push(subjectCode);
+                    }
+                }
+
+                const targetDesc = classVal === 'ALL' ? 'Any Class' : classVal;
+                const subDesc = subjectCode === 'ALL' ? 'Any Subject' : subjectCode;
+                logMessage(`Locked fixed slot for faculty ${staffName} (${targetDesc} - ${subDesc}) on ${daysMapName[day]} ${periodMapName[period]}. Remaining hours will be allocated automatically.`, "success");
                 renderFixedSlotsTable();
                 saveConfig();
+
             } else {
-                alert("Slot(s) already locked for the selected target section(s).");
+                // Pin by Class
+                const classVal = document.getElementById("fixed-class-select").value;
+                const term = document.getElementById("fixed-term-select").value;
+                const subjectCode = document.getElementById("fixed-subject-select").value;
+                const staffVal = document.getElementById("fixed-class-staff-select") ? document.getElementById("fixed-class-staff-select").value : '';
+                const day = parseInt(document.getElementById("fixed-day-select").value);
+                const period = parseInt(document.getElementById("fixed-period-select").value);
+
+                if (!classVal || !subjectCode) {
+                    alert("Please select a valid class and subject!");
+                    return;
+                }
+
+                let targetClasses = [];
+                if (classVal.startsWith("ALL:")) {
+                    const parts = classVal.split(":");
+                    const level = parts[1];
+                    const dept = parts[2];
+                    const yr = parseInt(parts[3]);
+                    targetClasses = (appData.classes || []).filter(c => (c.level || 'UG') === level && c.department === dept && Math.ceil((c.semester || 1) / 2) === yr).map(c => c.name);
+                } else {
+                    targetClasses = [classVal];
+                }
+
+                let addedCount = 0;
+                targetClasses.forEach(cName => {
+                    const duplicate = appData.fixed_slots.find(fs => 
+                        fs.class_name === cName &&
+                        fs.day === day &&
+                        fs.period === period &&
+                        (fs.term === 'all' || term === 'all' || fs.term === term)
+                    );
+                    if (!duplicate) {
+                        appData.fixed_slots.push({
+                            id: "fs_" + Date.now() + "_" + Math.random().toString(36).substr(2, 4),
+                            pin_type: 'class',
+                            class_name: cName,
+                            subject_code: subjectCode,
+                            staff_id: staffVal || null,
+                            day,
+                            period,
+                            term
+                        });
+                        addedCount++;
+                    }
+                });
+
+                if (addedCount > 0) {
+                    logMessage(`Locked fixed slot for ${addedCount} section(s) (${targetClasses.join(', ')}) - ${subjectCode} on ${daysMapName[day]} ${periodMapName[period]}.`, "success");
+                    renderFixedSlotsTable();
+                    saveConfig();
+                } else {
+                    alert("Slot(s) already locked for the selected target section(s).");
+                }
             }
         }
 
@@ -4526,24 +5096,87 @@
             const oddSemName = getSubjectSemesterName(cl.level, clSemOdd);
             const evenSemName = getSubjectSemesterName(cl.level, clSemEven);
 
-            // Find all subjects in the system that match the staff member's department
-            // AND match the academic year / semesters of the selected class section
-            const eligibleSubjects = appData.subjects.filter(sub => {
-                const matchesDept = (staff.department === 'All' || sub.department === staff.department);
-                if (!matchesDept) return false;
-                
-                return (sub.semester === oddSemName || sub.semester === evenSemName);
-            });
-
             subSelect.innerHTML = '<option value="">-- Select Subject --</option>';
-            eligibleSubjects.forEach(sub => {
-                const opt = document.createElement("option");
-                opt.value = sub.code;
-                opt.textContent = `${sub.code} - ${sub.name} (Sem ${sub.semester.includes('odd') ? clSemOdd : clSemEven})`;
-                subSelect.appendChild(opt);
+
+            // 1. Subjects already in this class's syllabus
+            const classSyllabusCodes = [];
+            [...(cl.syllabus || []), ...(cl.even_syllabus || [])].forEach(it => {
+                if (it.subject_code && !classSyllabusCodes.includes(it.subject_code)) {
+                    classSyllabusCodes.push(it.subject_code);
+                }
             });
 
-            // Reset hours hint when class changes
+            // 2. Class department or semester-matching subjects
+            const classDeptSubjects = [];
+            // 3. Faculty department subjects
+            const facultyDeptSubjects = [];
+            // 4. Other subjects
+            const otherSubjects = [];
+
+            (appData.subjects || []).forEach(sub => {
+                if (classSyllabusCodes.includes(sub.code)) return;
+                if (sub.department === cl.department || sub.semester === oddSemName || sub.semester === evenSemName) {
+                    classDeptSubjects.push(sub);
+                } else if (staff.department !== 'All' && sub.department === staff.department) {
+                    facultyDeptSubjects.push(sub);
+                } else {
+                    otherSubjects.push(sub);
+                }
+            });
+
+            if (classSyllabusCodes.length > 0) {
+                const grp = document.createElement("optgroup");
+                grp.label = `── SUBJECTS IN ${cl.name} SYLLABUS ──`;
+                classSyllabusCodes.forEach(code => {
+                    const sub = appData.subjects.find(s => s.code === code);
+                    const opt = document.createElement("option");
+                    opt.value = code;
+                    opt.textContent = sub ? `${sub.code} - ${sub.name} (${sub.department})` : code;
+                    grp.appendChild(opt);
+                });
+                subSelect.appendChild(grp);
+            }
+
+            if (classDeptSubjects.length > 0) {
+                const grp = document.createElement("optgroup");
+                grp.label = `── CLASS DEPARTMENT (${cl.department}) SUBJECTS ──`;
+                classDeptSubjects.forEach(sub => {
+                    const opt = document.createElement("option");
+                    opt.value = sub.code;
+                    opt.textContent = `${sub.code} - ${sub.name} (${sub.department} / ${sub.semester})`;
+                    grp.appendChild(opt);
+                });
+                subSelect.appendChild(grp);
+            }
+
+            if (facultyDeptSubjects.length > 0) {
+                const grp = document.createElement("optgroup");
+                grp.label = `── FACULTY DEPARTMENT (${staff.department}) SUBJECTS ──`;
+                facultyDeptSubjects.forEach(sub => {
+                    const opt = document.createElement("option");
+                    opt.value = sub.code;
+                    opt.textContent = `${sub.code} - ${sub.name} (${sub.department})`;
+                    grp.appendChild(opt);
+                });
+                subSelect.appendChild(grp);
+            }
+
+            if (otherSubjects.length > 0) {
+                const grp = document.createElement("optgroup");
+                grp.label = `── ALL OTHER SUBJECTS ──`;
+                otherSubjects.forEach(sub => {
+                    const opt = document.createElement("option");
+                    opt.value = sub.code;
+                    opt.textContent = `${sub.code} - ${sub.name} (${sub.department})`;
+                    grp.appendChild(opt);
+                });
+                subSelect.appendChild(grp);
+            }
+
+            validateAssignHoursInput();
+        }
+
+        function onAssignTermChange() {
             validateAssignHoursInput();
         }
 
@@ -4551,19 +5184,19 @@
             const staffId = document.getElementById("assignment-staff-select").value;
             const className = document.getElementById("assign-class-select").value;
             const subCode = document.getElementById("assign-subject-select").value;
+            const termVal = document.getElementById("assign-term-select") ? document.getElementById("assign-term-select").value : 'odd';
             if (!staffId || !className || !subCode) return null;
 
             const subject = appData.subjects.find(s => s.code === subCode);
             if (!subject) return null;
 
-            const isOdd = (subject.semester || "").toLowerCase().includes("odd");
-            const termKey = isOdd ? "syllabus" : "even_syllabus";
+            const termKey = (termVal === 'even') ? "even_syllabus" : "syllabus";
             const targetClass = appData.classes.find(c => c.name === className);
             if (!targetClass) return null;
 
             const syllabusItems = targetClass[termKey] || [];
             const existingRowsForSub = syllabusItems.filter(item => item.subject_code === subCode);
-            if (existingRowsForSub.length === 0) return null;
+            if (existingRowsForSub.length === 0) return { isNew: true, available: 12 };
 
             const curriculumLimit = existingRowsForSub[0].curriculum_hours || existingRowsForSub[0].hours;
 
@@ -4578,7 +5211,7 @@
             });
 
             const availableForThisTeacher = curriculumLimit - otherTeachersHours;
-            return { curriculumLimit, otherTeachersHours, available: availableForThisTeacher };
+            return { isNew: false, curriculumLimit, otherTeachersHours, available: availableForThisTeacher };
         }
 
         function validateAssignHoursInput() {
@@ -4594,6 +5227,14 @@
             }
 
             const hours = parseInt(hoursInput.value) || 0;
+
+            if (info.isNew) {
+                hint.innerHTML = `<span style="color:var(--primary-color);"><i class="fa-solid fa-sparkles"></i> Subject will be automatically added to class syllabus with <strong>${hours}h</strong> workload.</span>`;
+                hoursInput.style.borderColor = '#3b82f6';
+                hoursInput.style.boxShadow = '';
+                return;
+            }
+
             const { curriculumLimit, otherTeachersHours, available } = info;
 
             if (hours > available) {
@@ -4626,6 +5267,7 @@
             const className = document.getElementById("assign-class-select").value;
             const subCode = document.getElementById("assign-subject-select").value;
             const hours = parseInt(document.getElementById("assign-hours-input").value);
+            const termVal = document.getElementById("assign-term-select") ? document.getElementById("assign-term-select").value : 'odd';
 
             if (!className || !subCode || !hours) {
                 alert("Please fill in all assignment fields.");
@@ -4635,96 +5277,99 @@
             const subject = appData.subjects.find(s => s.code === subCode);
             if (!subject) return;
 
-            const isOdd = (subject.semester || "").toLowerCase().includes("odd");
-            const termKey = isOdd ? "syllabus" : "even_syllabus";
-
             const targetClass = appData.classes.find(c => c.name === className);
             if (!targetClass) return;
 
-            if (!targetClass[termKey]) {
-                targetClass[termKey] = [];
+            let termKeys = [];
+            if (termVal === 'both') {
+                termKeys = ['syllabus', 'even_syllabus'];
+            } else if (termVal === 'even') {
+                termKeys = ['even_syllabus'];
+            } else {
+                termKeys = ['syllabus'];
             }
 
-            // Find current rows for this subject in the class to get the curriculum limit
-            const syllabusItems = targetClass[termKey] || [];
-            const existingRowsForSub = syllabusItems.filter(item => item.subject_code === subCode);
-            
-            // Reset hours hint when subject changes
-            const subSelectEl = document.getElementById("assign-subject-select");
-            if (subSelectEl && !subSelectEl._hoursListenerAdded) {
-                subSelectEl.addEventListener('change', validateAssignHoursInput);
-                subSelectEl._hoursListenerAdded = true;
-            }
+            const oldSyllabusState = {
+                syllabus: JSON.parse(JSON.stringify(targetClass.syllabus || [])),
+                even_syllabus: JSON.parse(JSON.stringify(targetClass.even_syllabus || []))
+            };
 
-            if (existingRowsForSub.length === 0) {
-                showToast(`❌ Subject '${subCode}' is not in the syllabus for class '${className}'. Add it in Classes & Syllabus tab first.`, 'error');
-                return;
-            }
-
-            // Get curriculum limit (curriculum_hours)
-            const curriculumLimit = existingRowsForSub[0].curriculum_hours || existingRowsForSub[0].hours;
-
-            // Calculate new sum of hours for this subject across all teachers if we apply this assignment
-            let otherTeachersHours = 0;
-            syllabusItems.forEach(item => {
-                if (item.subject_code === subCode && item.staff_id && String(item.staff_id) !== "null" && String(item.staff_id) !== "None" && String(item.staff_id) !== String(staffId)) {
-                    otherTeachersHours += item.hours;
+            for (const termKey of termKeys) {
+                if (!targetClass[termKey]) {
+                    targetClass[termKey] = [];
                 }
-            });
 
-            const newSubjectTotal = otherTeachersHours + hours;
+                const syllabusItems = targetClass[termKey];
+                const existingRowsForSub = syllabusItems.filter(item => item.subject_code === subCode);
 
-            if (newSubjectTotal > curriculumLimit) {
-                const remaining = curriculumLimit - otherTeachersHours;
-                showToast(`⚠️ Cannot assign ${hours}h! Subject '${subCode}' in class '${className}' has ${curriculumLimit}h total. Other teachers already have ${otherTeachersHours}h. You can assign at most ${remaining}h.`, 'error');
-                validateAssignHoursInput();
-                return;
-            }
+                if (existingRowsForSub.length === 0) {
+                    targetClass[termKey].push({
+                        subject_code: subCode,
+                        hours: hours,
+                        staff_id: staffId,
+                        curriculum_hours: hours
+                    });
+                } else {
+                    const curriculumLimit = existingRowsForSub[0].curriculum_hours || existingRowsForSub[0].hours;
+                    let otherTeachersHours = 0;
+                    syllabusItems.forEach(item => {
+                        if (item.subject_code === subCode && item.staff_id && String(item.staff_id) !== "null" && String(item.staff_id) !== "None" && String(item.staff_id) !== String(staffId)) {
+                            otherTeachersHours += item.hours;
+                        }
+                    });
 
-            // Remember the old state in case we need to revert due to teacher max_hours limit
-            const oldSyllabusState = JSON.parse(JSON.stringify(targetClass[termKey]));
-
-            // Filter out all rows of this subject that are either assigned to this teacher OR are unassigned/None
-            targetClass[termKey] = targetClass[termKey].filter(item => {
-                if (item.subject_code !== subCode) return true;
-                if (item.staff_id && String(item.staff_id) !== "null" && String(item.staff_id) !== "None" && String(item.staff_id) !== String(staffId)) return true;
-                return false;
-            });
-
-            // Add the new/updated assignment for this teacher
-            targetClass[termKey].push({
-                subject_code: subCode,
-                hours: hours,
-                staff_id: staffId,
-                curriculum_hours: curriculumLimit
-            });
-
-            // If there are any remaining unassigned hours, add them as an unassigned/None row
-            const unassignedHours = curriculumLimit - otherTeachersHours - hours;
-            if (unassignedHours > 0) {
-                targetClass[termKey].push({
-                    subject_code: subCode,
-                    hours: unassignedHours,
-                    staff_id: null,
-                    curriculum_hours: curriculumLimit
-                });
-            }
-
-            let termHours = 0;
-            appData.classes.forEach(cl => {
-                (cl[termKey] || []).forEach(item => {
-                    if (String(item.staff_id) === String(staffId)) {
-                        termHours += item.hours;
+                    const newSubjectTotal = otherTeachersHours + hours;
+                    if (newSubjectTotal > curriculumLimit) {
+                        const remaining = curriculumLimit - otherTeachersHours;
+                        showToast(`⚠️ Cannot assign ${hours}h! Subject '${subCode}' in class '${className}' has ${curriculumLimit}h total. Other teachers already have ${otherTeachersHours}h. You can assign at most ${remaining}h.`, 'error');
+                        validateAssignHoursInput();
+                        return;
                     }
-                });
-            });
 
-            if (termHours > staff.max_hours) {
-                showToast(`⚠️ Cannot assign! This would give ${staff.name} a total of ${termHours}h, exceeding their weekly max of ${staff.max_hours}h. Reduce hours or increase their max hours in Staff Directory.`, 'error');
-                // Revert to old state
-                targetClass[termKey] = oldSyllabusState;
-                validateAssignHoursInput();
-                return;
+                    targetClass[termKey] = targetClass[termKey].filter(item => {
+                        if (item.subject_code !== subCode) return true;
+                        if (item.staff_id && String(item.staff_id) !== "null" && String(item.staff_id) !== "None" && String(item.staff_id) !== String(staffId)) return true;
+                        return false;
+                    });
+
+                    targetClass[termKey].push({
+                        subject_code: subCode,
+                        hours: hours,
+                        staff_id: staffId,
+                        curriculum_hours: curriculumLimit
+                    });
+
+                    const unassignedHours = curriculumLimit - otherTeachersHours - hours;
+                    if (unassignedHours > 0) {
+                        targetClass[termKey].push({
+                            subject_code: subCode,
+                            hours: unassignedHours,
+                            staff_id: null,
+                            curriculum_hours: curriculumLimit
+                        });
+                    }
+                }
+
+                let termHours = 0;
+                appData.classes.forEach(cl => {
+                    (cl[termKey] || []).forEach(item => {
+                        if (String(item.staff_id) === String(staffId)) {
+                            termHours += item.hours;
+                        }
+                    });
+                });
+
+                if (termHours > staff.max_hours) {
+                    showToast(`⚠️ Cannot assign! This would give ${staff.name} a total of ${termHours}h in ${termKey}, exceeding their weekly max of ${staff.max_hours}h. Reduce hours or increase their max hours in Staff Directory.`, 'error');
+                    targetClass.syllabus = oldSyllabusState.syllabus;
+                    targetClass.even_syllabus = oldSyllabusState.even_syllabus;
+                    validateAssignHoursInput();
+                    return;
+                }
+            }
+
+            if (!staff.subjects.includes(subCode)) {
+                staff.subjects.push(subCode);
             }
 
             saveConfig(() => {
