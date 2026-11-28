@@ -1414,13 +1414,13 @@
                         <div id="pin-section-class" style="display:grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap:1rem; margin-bottom:1.2rem;">
                             <div class="form-group" style="margin:0;">
                                 <label for="fixed-class-select">Select Class</label>
-                                <select id="fixed-class-select" onchange="populateFixedSubjectDropdown()">
+                                <select id="fixed-class-select" onchange="populateFixedSubjectDropdown(); checkClassSlotCollisionLive();">
                                     <!-- Populated via JS -->
                                 </select>
                             </div>
                             <div class="form-group" style="margin:0;">
                                 <label for="fixed-term-select">Semester Term</label>
-                                <select id="fixed-term-select" onchange="populateFixedSubjectDropdown()">
+                                <select id="fixed-term-select" onchange="populateFixedSubjectDropdown(); checkClassSlotCollisionLive();">
                                     <option value="odd">Odd Semester</option>
                                     <option value="even">Even Semester</option>
                                     <option value="all">Both Odd & Even</option>
@@ -1428,19 +1428,19 @@
                             </div>
                             <div class="form-group" style="margin:0;">
                                 <label for="fixed-subject-select">Select Subject</label>
-                                <select id="fixed-subject-select" onchange="populateFixedStaffDropdownForClass()">
+                                <select id="fixed-subject-select" onchange="populateFixedStaffDropdownForClass(); checkClassSlotCollisionLive();">
                                     <!-- Populated via JS -->
                                 </select>
                             </div>
                             <div class="form-group" style="margin:0;">
                                 <label for="fixed-class-staff-select">Assigned Faculty (Optional)</label>
-                                <select id="fixed-class-staff-select">
+                                <select id="fixed-class-staff-select" onchange="checkClassSlotCollisionLive();">
                                     <option value="">Auto-allocate Faculty (Any eligible)</option>
                                 </select>
                             </div>
                             <div class="form-group" style="margin:0;">
                                 <label for="fixed-day-select">Select Day</label>
-                                <select id="fixed-day-select">
+                                <select id="fixed-day-select" onchange="checkClassSlotCollisionLive();">
                                     <option value="0">Day 1 (Monday)</option>
                                     <option value="1">Day 2 (Tuesday)</option>
                                     <option value="2">Day 3 (Wednesday)</option>
@@ -1451,7 +1451,7 @@
                             </div>
                             <div class="form-group" style="margin:0;">
                                 <label for="fixed-period-select">Select Period</label>
-                                <select id="fixed-period-select">
+                                <select id="fixed-period-select" onchange="checkClassSlotCollisionLive();">
                                     <option value="0">Hour 1 / Period 1 (09:20 - 10:10)</option>
                                     <option value="1">Hour 2 / Period 2 (10:10 - 11:00)</option>
                                     <option value="2">Hour 3 / Period 3 (11:00 - 11:50)</option>
@@ -1459,6 +1459,7 @@
                                     <option value="4">Hour 5 / Period 5 (01:10 - 02:00)</option>
                                 </select>
                             </div>
+                            <div id="fixed-class-collision-hint" style="grid-column: 1 / -1; min-height: 1.2rem; font-size:0.85rem;"></div>
                         </div>
 
                         <!-- Section 2: Pin by Staff Fields -->
@@ -3503,6 +3504,7 @@
                     btnSubmit.style.background = "var(--primary-color)";
                     btnSubmit.style.borderColor = "var(--primary-color)";
                 }
+                checkClassSlotCollisionLive();
             } else {
                 btnStaff.className = "btn btn-primary";
                 btnStaff.style.background = "#7c3aed";
@@ -3521,6 +3523,7 @@
                     btnSubmit.style.borderColor = "#7c3aed";
                 }
                 populateFixedStaffDropdown();
+                checkStaffSlotCollisionLive();
             }
         }
 
@@ -3660,6 +3663,8 @@
                     staffSelect.appendChild(opt);
                 }
             });
+
+            checkClassSlotCollisionLive();
         }
 
         function populateFixedStaffDropdown() {
@@ -3997,6 +4002,131 @@
             }
         }
 
+        function findClassSlotCollision(classVal, term, day, period, subjectCode = '', staffVal = '') {
+            if (!classVal || day === undefined || period === undefined) return null;
+            const fixedSlots = appData.fixed_slots || [];
+
+            let targetClasses = [];
+            if (classVal.startsWith("ALL:")) {
+                const parts = classVal.split(":");
+                const level = parts[1];
+                const dept = parts[2];
+                const yr = parseInt(parts[3]);
+                targetClasses = (appData.classes || []).filter(c => (c.level || 'UG') === level && c.department === dept && Math.ceil((c.semester || 1) / 2) === yr).map(c => c.name);
+            } else {
+                targetClasses = [classVal];
+            }
+
+            for (let cName of targetClasses) {
+                for (let fs of fixedSlots) {
+                    if (parseInt(fs.day) !== parseInt(day) || parseInt(fs.period) !== parseInt(period)) continue;
+                    
+                    const termOverlap = (fs.term === 'all' || term === 'all' || fs.term === term);
+                    if (!termOverlap) continue;
+
+                    // Class already locked on this day & period
+                    if (fs.class_name === cName) {
+                        const subObj = (appData.subjects || []).find(s => s.code === fs.subject_code);
+                        const subName = subObj ? subObj.name : fs.subject_code;
+                        
+                        let tName = '';
+                        if (fs.staff_id) {
+                            const st = (appData.staffs || []).find(s => String(s.id) === String(fs.staff_id));
+                            tName = st ? st.name : fs.staff_id;
+                        } else {
+                            const cl = (appData.classes || []).find(c => c.name === cName);
+                            if (cl) {
+                                const termKeys = (fs.term === 'even') ? ['even_syllabus'] : ((fs.term === 'odd') ? ['syllabus'] : ['syllabus', 'even_syllabus']);
+                                for (let tk of termKeys) {
+                                    const it = (cl[tk] || []).find(i => i.subject_code === fs.subject_code && i.staff_id);
+                                    if (it) {
+                                        const st = (appData.staffs || []).find(s => String(s.id) === String(it.staff_id));
+                                        if (st) tName = st.name;
+                                    }
+                                }
+                            }
+                        }
+
+                        return {
+                            type: 'CLASS_COLLISION',
+                            className: cName,
+                            subjectCode: fs.subject_code,
+                            subjectName: subName,
+                            staffName: tName,
+                            term: fs.term === 'all' ? 'Both Semesters' : (fs.term === 'odd' ? 'Odd Sem' : 'Even Sem')
+                        };
+                    }
+                }
+            }
+
+            // Check if assigned teacher has a clash in another class
+            let teacherId = staffVal;
+            if (!teacherId && classVal && !classVal.startsWith("ALL:") && subjectCode) {
+                const cl = (appData.classes || []).find(c => c.name === classVal);
+                if (cl) {
+                    const termKeys = (term === 'even') ? ['even_syllabus'] : ((term === 'odd') ? ['syllabus'] : ['syllabus', 'even_syllabus']);
+                    for (let tk of termKeys) {
+                        const it = (cl[tk] || []).find(i => i.subject_code === subjectCode && i.staff_id);
+                        if (it && String(it.staff_id) !== 'null' && String(it.staff_id) !== 'None') {
+                            teacherId = String(it.staff_id);
+                            break;
+                        }
+                    }
+                }
+            }
+
+            if (teacherId && teacherId !== 'ST_DUMMY') {
+                const staffConflict = findStaffCollision(teacherId, term, day, period, classVal);
+                if (staffConflict && !staffConflict.isSelfDuplicate) {
+                    const stObj = (appData.staffs || []).find(s => String(s.id) === String(teacherId));
+                    const stName = stObj ? stObj.name : teacherId;
+                    return {
+                        type: 'STAFF_COLLISION',
+                        staffName: stName,
+                        conflictClass: staffConflict.conflictClass,
+                        conflictSub: staffConflict.conflictSub,
+                        term: staffConflict.conflictTerm === 'all' ? 'Both Semesters' : (staffConflict.conflictTerm === 'odd' ? 'Odd Sem' : 'Even Sem')
+                    };
+                }
+            }
+
+            return null;
+        }
+
+        function checkClassSlotCollisionLive() {
+            const hintEl = document.getElementById("fixed-class-collision-hint");
+            if (!hintEl) return;
+
+            const classVal = document.getElementById("fixed-class-select") ? document.getElementById("fixed-class-select").value : '';
+            const term = document.getElementById("fixed-term-select") ? document.getElementById("fixed-term-select").value : 'odd';
+            const subjectCode = document.getElementById("fixed-subject-select") ? document.getElementById("fixed-subject-select").value : '';
+            const staffVal = document.getElementById("fixed-class-staff-select") ? document.getElementById("fixed-class-staff-select").value : '';
+            const day = document.getElementById("fixed-day-select") ? parseInt(document.getElementById("fixed-day-select").value) : 0;
+            const period = document.getElementById("fixed-period-select") ? parseInt(document.getElementById("fixed-period-select").value) : 0;
+
+            if (!classVal) {
+                hintEl.innerHTML = '';
+                return;
+            }
+
+            const dayName = daysMapName[day] || `Day ${day}`;
+            const periodName = periodMapName[period] || `Period ${period + 1}`;
+            const termName = term === 'odd' ? 'Odd Sem' : (term === 'even' ? 'Even Sem' : 'Both Semesters');
+
+            const conflict = findClassSlotCollision(classVal, term, day, period, subjectCode, staffVal);
+            if (conflict) {
+                if (conflict.type === 'CLASS_COLLISION') {
+                    const teacherText = conflict.staffName ? ` (taught by <strong>${conflict.staffName}</strong>)` : '';
+                    hintEl.innerHTML = `<span style="color:#e53e3e;"><i class="fa-solid fa-triangle-exclamation"></i> <strong>Slot Occupied!</strong> Class <strong>${conflict.className}</strong> is ALREADY locked on ${dayName} ${periodName} with <strong>${conflict.subjectCode} - ${conflict.subjectName}</strong>${teacherText} in <strong>${conflict.term}</strong>!</span>`;
+                } else if (conflict.type === 'STAFF_COLLISION') {
+                    hintEl.innerHTML = `<span style="color:#e53e3e;"><i class="fa-solid fa-triangle-exclamation"></i> <strong>Teacher Clash!</strong> Assigned faculty <strong>${conflict.staffName}</strong> is ALREADY locked to teach <strong>${conflict.conflictClass}</strong> (${conflict.conflictSub}) on ${dayName} ${periodName} in <strong>${conflict.term}</strong>!</span>`;
+                }
+            } else {
+                const displayClassName = classVal.startsWith("ALL:") ? "All matching sections" : classVal;
+                hintEl.innerHTML = `<span style="color:#10b981;"><i class="fa-solid fa-circle-check"></i> <strong>${displayClassName}</strong> is free on ${dayName} ${periodName} (${termName}).</span>`;
+            }
+        }
+
         function addFixedSlot(e) {
             e.preventDefault();
             appData.fixed_slots = appData.fixed_slots || [];
@@ -4071,6 +4201,8 @@
                 logMessage(`Locked fixed slot for faculty ${staffName} (${targetDesc} - ${subDesc}) on ${daysMapName[day]} ${periodMapName[period]}. Remaining hours will be allocated automatically.`, "success");
                 renderFixedSlotsTable();
                 saveConfig();
+                checkStaffSlotCollisionLive();
+                checkClassSlotCollisionLive();
 
             } else {
                 // Pin by Class
@@ -4083,6 +4215,20 @@
 
                 if (!classVal || !subjectCode) {
                     alert("Please select a valid class and subject!");
+                    return;
+                }
+
+                // Check for collision using findClassSlotCollision
+                const conflict = findClassSlotCollision(classVal, term, day, period, subjectCode, staffVal);
+                if (conflict) {
+                    const dayName = daysMapName[day] || `Day ${day}`;
+                    const periodName = periodMapName[period] || `Period ${period + 1}`;
+                    if (conflict.type === 'CLASS_COLLISION') {
+                        const teacherText = conflict.staffName ? ` (taught by ${conflict.staffName})` : '';
+                        alert(`Cannot lock slot: Class '${conflict.className}' already has a locked slot on ${dayName} ${periodName} with ${conflict.subjectCode} - ${conflict.subjectName}${teacherText} in ${conflict.term}!\n\nPlease unlock that slot first or choose a different day/period.`);
+                    } else if (conflict.type === 'STAFF_COLLISION') {
+                        alert(`Cannot lock slot: Faculty '${conflict.staffName}' assigned to this subject is ALREADY locked to teach class '${conflict.conflictClass}' (${conflict.conflictSub}) on ${dayName} ${periodName} in ${conflict.term}!\n\nPlease choose a different period or change faculty assignment.`);
+                    }
                     return;
                 }
 
@@ -4124,6 +4270,8 @@
                     logMessage(`Locked fixed slot for ${addedCount} section(s) (${targetClasses.join(', ')}) - ${subjectCode} on ${daysMapName[day]} ${periodMapName[period]}.`, "success");
                     renderFixedSlotsTable();
                     saveConfig();
+                    checkClassSlotCollisionLive();
+                    checkStaffSlotCollisionLive();
                 } else {
                     alert("Slot(s) already locked for the selected target section(s).");
                 }
@@ -4136,6 +4284,8 @@
                 logMessage("Unlocked slot allocation.", "info");
                 renderFixedSlotsTable();
                 saveConfig();
+                checkClassSlotCollisionLive();
+                checkStaffSlotCollisionLive();
             }
         }
 
