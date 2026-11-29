@@ -3213,7 +3213,7 @@
                             ${deptSubjects.map(sub => `
                                 <li style="padding: 0.5rem 0.2rem; border-bottom: 1px dashed var(--border-color); display: flex; justify-content: space-between; font-size: 0.9rem;">
                                     <span style="font-weight: 600; color: var(--text-main);">${sub.name}</span>
-                                    <span style="font-size: 0.8rem;" class="badge ${sub.type.includes('Lab') ? 'badge-green' : 'badge-cyan'}">${sub.code} | ${sub.type}</span>
+                                    <span style="font-size: 0.8rem;" class="badge ${(sub.type.includes('Lab') || sub.type.includes('Project')) ? 'badge-green' : 'badge-cyan'}">${sub.code} | ${sub.type}</span>
                                 </li>
                             `).join('')}
                         </ul>
@@ -3614,7 +3614,7 @@
                     <td>${sub.name}</td>
                     <td>${sub.department}</td>
                     <td>${sub.semester || 'N/A'}</td>
-                    <td><span class="badge ${sub.type.includes('Lab') ? 'badge-green' : 'badge-cyan'}">${sub.type}</span></td>
+                    <td><span class="badge ${(sub.type.includes('Lab') || sub.type.includes('Project')) ? 'badge-green' : 'badge-cyan'}">${sub.type}</span></td>
                     <td>
                         <div class="action-btns">
                             <button class="btn-icon btn-edit" onclick="openSubjectModal('${sub.code}')"><i class="fa-solid fa-pen"></i></button>
@@ -5454,7 +5454,8 @@
                     for (let p = 0; p < 5; p++) {
                         const slot = classSchedule[d][p];
                         if (slot) {
-                            const isLab = slot.subject_type.includes('Lab');
+                            const isLab = (slot.subject_type && (slot.subject_type.includes('Lab') || slot.subject_type.includes('Project'))) ||
+                                          (slot.subject_name && slot.subject_name.toLowerCase().includes('project'));
                             html += `
                                 <div class="grid-slot ${isLab ? 'slot-lab' : ''}">
                                     <div class="slot-subject">${slot.subject_code}</div>
@@ -5471,6 +5472,8 @@
             } else {
                 // Calculate Staff hours and Free hours dynamically
                 let scheduledHours = 0;
+                let theoryHours = 0;
+                let labHours = 0;
                 const staffSchedule = { 0:{}, 1:{}, 2:{}, 3:{}, 4:{}, 5:{} };
                 for (let d = 0; d < 6; d++) {
                     for (let p = 0; p < 5; p++) {
@@ -5492,6 +5495,13 @@
                                     subjectType: slot.subject_type
                                 };
                                 scheduledHours++;
+                                const isLabOrProj = (slot.subject_type && (slot.subject_type.includes('Lab') || slot.subject_type.includes('Project'))) ||
+                                                    (slot.subject_name && slot.subject_name.toLowerCase().includes('project'));
+                                if (isLabOrProj) {
+                                    labHours++;
+                                } else {
+                                    theoryHours++;
+                                }
                             }
                         }
                     }
@@ -5504,7 +5514,7 @@
                 // Render Staff hours summary
                 infoDiv.innerHTML = `
                     <span class="badge badge-cyan" style="font-size:0.85rem; padding:0.4rem 0.8rem;">Weekly Limit: ${maxHours} hrs</span>
-                    <span class="badge badge-green" style="font-size:0.85rem; padding:0.4rem 0.8rem;">Scheduled: ${scheduledHours} hrs</span>
+                    <span class="badge badge-green" style="font-size:0.85rem; padding:0.4rem 0.8rem;">Scheduled: ${scheduledHours} hrs &nbsp;( ${theoryHours} + ${labHours} = ${scheduledHours} )</span>
                     <span class="badge ${freeHours >= 0 ? 'badge-cyan' : 'badge-red'}" style="font-size:0.85rem; padding:0.4rem 0.8rem;">
                         Remaining Free: ${freeHours} hrs
                     </span>
@@ -5516,7 +5526,8 @@
                     for (let p = 0; p < 5; p++) {
                         const slot = staffSchedule[d][p];
                         if (slot) {
-                            const isLab = slot.subjectType && slot.subjectType.includes('Lab');
+                            const isLab = (slot.subjectType && (slot.subjectType.includes('Lab') || slot.subjectType.includes('Project'))) ||
+                                          (slot.subjectName && slot.subjectName.toLowerCase().includes('project'));
                             html += `
                                 <div class="grid-slot ${isLab ? 'slot-lab' : ''}">
                                     <div class="slot-class-title" style="font-size:0.95rem; font-weight:700; color:${isLab ? '#15803d' : 'var(--primary-color)'};">${slot.className}</div>

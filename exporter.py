@@ -33,6 +33,16 @@ def extract_staff_timetables(timetable, staffs_data):
                         }
     return staff_timetables
 
+def is_lab_or_project(slot):
+    """
+    Checks if a timetable slot is a Lab or Project session (both treated as practical hours).
+    """
+    if not slot:
+        return False
+    sub_type = str(slot.get('subject_type', ''))
+    sub_name = str(slot.get('subject_name', '')).lower()
+    return ('Lab' in sub_type) or ('Project' in sub_type) or ('project' in sub_name)
+
 # ==============================================================================
 # EXCEL EXPORTERS (PROFESSIONAL SLATE/LIGHT THEME)
 # ==============================================================================
@@ -125,7 +135,7 @@ def export_excel_classes(timetable, classes_data, staffs_data):
                 
                 if slot:
                     cell.value = f"{slot['subject_code']}\n{slot['subject_name']}\n({slot['staff_name']})"
-                    if "Lab" in slot['subject_type']:
+                    if is_lab_or_project(slot):
                         cell.font = lab_font
                         cell.fill = lab_fill
                     else:
@@ -190,7 +200,7 @@ def export_excel_staffs(timetable, staffs_data):
             for p in range(5):
                 slot = s_info['schedule'][str(d)][str(p)]
                 if slot:
-                    if 'Lab' in slot.get('subject_type', ''):
+                    if is_lab_or_project(slot):
                         lab_hours += 1
                     else:
                         theory_hours += 1
@@ -250,7 +260,7 @@ def export_excel_staffs(timetable, staffs_data):
 
                 if slot:
                     cell.value = f"{slot['class_name']}\n{slot['subject_code']}\n{slot['subject_name']}"
-                    if "Lab" in slot['subject_type']:
+                    if is_lab_or_project(slot):
                         cell.font = lab_font
                         cell.fill = lab_fill
                     else:
@@ -401,9 +411,12 @@ def export_pdf_classes(timetable, classes_data, staffs_data):
                 for p in range(5):
                     slot = days[str(d)][str(p)]
                     if slot:
-                        is_lab = "Lab" in slot['subject_type']
+                        is_lab = "Lab" in slot.get('subject_type', '')
+                        is_proj = "Project" in slot.get('subject_type', '') or 'project' in slot.get('subject_name', '').lower()
                         if is_lab:
                             text = f"<b>{slot['subject_code']}</b><br/>{slot['subject_name']}<br/><i>(Lab - {slot['staff_name']})</i>"
+                        elif is_proj:
+                            text = f"<b>{slot['subject_code']}</b><br/>{slot['subject_name']}<br/><i>(Project - {slot['staff_name']})</i>"
                         else:
                             text = f"<b>{slot['subject_code']}</b><br/>{slot['subject_name']}<br/>({slot['staff_name']})"
                     else:
@@ -427,11 +440,11 @@ def export_pdf_classes(timetable, classes_data, staffs_data):
             for i in range(1, 7):
                 t_style.append(('BACKGROUND', (0, i), (0, i), colors.HexColor('#F1F5F9'))) # Slate 100
                 
-            # Highlight labs
+            # Highlight labs and project hours
             for d in range(6):
                 for p in range(5):
                     slot = days[str(d)][str(p)]
-                    if slot and "Lab" in slot['subject_type']:
+                    if slot and is_lab_or_project(slot):
                         t_style.append(('BACKGROUND', (p + 1, d + 1), (p + 1, d + 1), colors.HexColor('#F0FDF4'))) # Green 50
                     elif not slot:
                         t_style.append(('BACKGROUND', (p + 1, d + 1), (p + 1, d + 1), colors.HexColor('#F8FAFC'))) # Slate 50
@@ -538,7 +551,7 @@ def export_pdf_staffs(timetable, staffs_data):
                 for p in range(5):
                     slot = s_info['schedule'][str(d)][str(p)]
                     if slot:
-                        if 'Lab' in slot.get('subject_type', ''):
+                        if is_lab_or_project(slot):
                             lab_hours += 1
                         else:
                             theory_hours += 1
@@ -569,9 +582,12 @@ def export_pdf_staffs(timetable, staffs_data):
                 for p in range(5):
                     slot = s_info['schedule'][str(d)][str(p)]
                     if slot:
-                        is_lab = "Lab" in slot['subject_type']
+                        is_lab = "Lab" in slot.get('subject_type', '')
+                        is_proj = "Project" in slot.get('subject_type', '') or 'project' in slot.get('subject_name', '').lower()
                         if is_lab:
                             text = f"<b>{slot['class_name']}</b><br/>{slot['subject_code']}<br/><i>(Lab - {slot['subject_name']})</i>"
+                        elif is_proj:
+                            text = f"<b>{slot['class_name']}</b><br/>{slot['subject_code']}<br/><i>(Project - {slot['subject_name']})</i>"
                         else:
                             text = f"<b>{slot['class_name']}</b><br/>{slot['subject_code']}<br/>{slot['subject_name']}"
                     else:
@@ -595,11 +611,11 @@ def export_pdf_staffs(timetable, staffs_data):
             for i in range(1, 7):
                 t_style.append(('BACKGROUND', (0, i), (0, i), colors.HexColor('#F1F5F9'))) # Slate 100
                 
-            # Highlight labs and free slots
+            # Highlight labs, projects and free slots
             for d in range(6):
                 for p in range(5):
                     slot = s_info['schedule'][str(d)][str(p)]
-                    if slot and "Lab" in slot['subject_type']:
+                    if slot and is_lab_or_project(slot):
                         t_style.append(('BACKGROUND', (p + 1, d + 1), (p + 1, d + 1), colors.HexColor('#F0FDF4'))) # Green 50
                     elif not slot:
                         t_style.append(('BACKGROUND', (p + 1, d + 1), (p + 1, d + 1), colors.HexColor('#F8FAFC'))) # Slate 50

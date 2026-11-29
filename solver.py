@@ -30,6 +30,47 @@ def resolve_staff_id(t_val, staffs):
             
     return t_str
 
+def is_project_subject(sub_code, sub_info):
+    """
+    Identifies if a subject is a project course by code, name, or type.
+    """
+    if not sub_info:
+        return False
+    sub_type = (sub_info.get('type') or '').lower()
+    sub_name = (sub_info.get('name') or '').lower()
+    sub_code_lower = str(sub_code).lower()
+    return ('project' in sub_name) or (sub_type == 'project') or ('project' in sub_code_lower)
+
+def is_non_major_subject(sub_code, sub_info):
+    """
+    Identifies non-major/other subjects: dummy periods (self-study, library, seminar),
+    projects, non-major electives (NME), and soft skills/general education subjects.
+    """
+    if not sub_info:
+        return True
+    code_str = str(sub_code).upper()
+    name_str = (sub_info.get('name') or '').lower()
+    dept_str = (sub_info.get('department') or '').lower()
+    type_str = (sub_info.get('type') or '').lower()
+
+    # 1. Dummy subjects (Self-Study, Library, Seminar, ST_DUMMY)
+    if code_str.startswith('DUMMY_') or 'self-study' in name_str or 'library' in name_str or 'seminar' in name_str:
+        return True
+
+    # 2. Project subjects
+    if 'project' in name_str or type_str == 'project' or 'project' in code_str.lower():
+        return True
+
+    # 3. Non-Major Electives (NME)
+    if 'nme' in name_str or 'non major' in name_str or 'non-major' in name_str or dept_str == 'nme':
+        return True
+
+    # 4. Softskill / Value Education / Environmental Studies / Gender Studies
+    if any(k in name_str for k in ['softskill', 'soft skill', 'value education', 'environmental', 'gender studies']):
+        return True
+
+    return False
+
 def solve_timetable(data):
     """
     Solves the university/school timetable problem using OR-Tools CP-SAT.
@@ -77,6 +118,7 @@ def solve_timetable(data):
     split_3_3_vars = []
     class_lab_day_vars = { cl['name']: { d: [] for d in days } for cl in classes }
     staff_day_period_vars = {}
+    class_staff_day_period = {}
     
     # Build a set of (c_name, sub_code, t_id) tuples from syllabus items
     # so we know which teachers are allowed per subject per class
@@ -132,6 +174,15 @@ def solve_timetable(data):
                                 staff_day_period_vars[t_id] = { d_idx: { p_idx: [] for p_idx in periods } for d_idx in days }
                             if v not in staff_day_period_vars[t_id][d][p]:
                                 staff_day_period_vars[t_id][d][p].append(v)
+
+                            sub_info_item = subject_by_code.get(sub_code, {})
+                            cat = 'lab' if (sub_info_item.get('type') == 'Lab') else 'theory'
+                            if c_name not in class_staff_day_period:
+                                class_staff_day_period[c_name] = {}
+                            if t_id not in class_staff_day_period[c_name]:
+                                class_staff_day_period[c_name][t_id] = { d_idx: { p_idx: {'theory': [], 'lab': []} for p_idx in periods } for d_idx in days }
+                            if v not in class_staff_day_period[c_name][t_id][d][p][cat]:
+                                class_staff_day_period[c_name][t_id][d][p][cat].append(v)
                         
                         # Track per-teacher hours: key = (c_name, sub_code, t_id)
                         key_cst = (c_name, sub_code, t_id)
@@ -495,15 +546,11 @@ def solve_timetable(data):
     staff_continuous_5_vars = []
     for t_id, day_data in staff_day_period_vars.items():
         for d, period_data in day_data.items():
-            active_p = {}
-            for p in periods:
-                active_p[p] = sum(period_data[p])
-            
-            v_5 = model.NewBoolVar(f"staff_5_{t_id}_{d}".replace(' ', '_').replace('(', '_').replace(')', '_'))
-            for p in periods:
-                model.Add(v_5 <= active_p[p])
-            model.Add(sum(active_p.values()) - 5 * v_5 >= 0)
-            staff_continuous_5_vars.append(v_5)
+            active_p = [sum(period_data[p]) for p in periods if period_data[p]]
+            if len(active_p) == 5:
+                v_5 = model.NewBoolVar(f"staff_5_{t_id}_{d}".replace(' ', '_').replace('(', '_').replace(')', '_').replace("'", '_'))
+                model.Add(v_5 >= sum(active_p) - 4)
+                staff_continuous_5_vars.append(v_5)
 
     # CONSTRAINT 8: Prevent Same Staff Teaching Different Subjects Consecutively to the Same Class
     # If a staff member teaches 2+ distinct subjects to the same class, they must not teach
@@ -546,12 +593,75 @@ def solve_timetable(data):
                             if v2_p is not None and v1_p1 is not None:
                                 model.Add(v2_p + v1_p1 <= 1)
 
-    # Combine objective: Maximize 3+3 lab splits (weight 100) and Minimize continuous 5-hour staff days (weight 1)
+    # CONSTRAINT 9: Soft Preferences & Pedagogical Objectives
+    # 1. Avoid same staff taking two consecutive hours in the same class (theory/lecture fatigue)
+    consec_staff_class_vars = []
+    for c_name, staff_map in class_staff_day_period.items():
+        for t_id, day_data in staff_map.items():
+            for d in days:
+                for p in range(len(periods) - 1):
+                    p1 = p + 1
+                    t_p = day_data[d][p]['theory']
+                    l_p = day_data[d][p]['lab']
+                    t_p1 = day_data[d][p1]['theory']
+                    l_p1 = day_data[d][p1]['lab']
+                    
+                    has_t_p_t_p1 = bool(t_p and t_p1)
+                    has_t_p_l_p1 = bool(t_p and l_p1)
+                    has_l_p_t_p1 = bool(l_p and t_p1)
+                    
+                    if has_t_p_t_p1 or has_t_p_l_p1 or has_l_p_t_p1:
+                        var_name = f"consec_st_{c_name}_{t_id}_{d}_{p}".replace(' ', '_').replace('(', '_').replace(')', '_').replace("'", '_')
+                        b_consec = model.NewBoolVar(var_name)
+                        sum_t_p = sum(t_p)
+                        sum_t_p1 = sum(t_p1)
+                        sum_l_p = sum(l_p)
+                        sum_l_p1 = sum(l_p1)
+                        
+                        if has_t_p_t_p1:
+                            model.Add(b_consec >= sum_t_p + sum_t_p1 - 1)
+                        if has_t_p_l_p1:
+                            model.Add(b_consec >= sum_t_p + sum_l_p1 - 1)
+                        if has_l_p_t_p1:
+                            model.Add(b_consec >= sum_l_p + sum_t_p1 - 1)
+                            
+                        consec_staff_class_vars.append(b_consec)
+
+    # 2. Project Hours: heavily prefer 3rd, 4th, and 5th hours (periods 2, 3, 4)
+    # Penalize placement in 1st or 2nd hours (periods 0, 1)
+    project_early_vars = []
+    for (c_name, d, p, sub_code, t_id), v in X.items():
+        if p in (0, 1):
+            sub_info = subject_by_code.get(sub_code, {})
+            if is_project_subject(sub_code, sub_info):
+                project_early_vars.append(v)
+
+    # 3. First Period (Period 0): maximum try to fit major/core subjects
+    # Penalize dummy, project, NME, softskill, and general elective subjects in period 0
+    first_period_non_major_vars = []
+    for (c_name, d, p, sub_code, t_id), v in X.items():
+        if p == 0:
+            sub_info = subject_by_code.get(sub_code, {})
+            if is_non_major_subject(sub_code, sub_info):
+                first_period_non_major_vars.append(v)
+
+    # Combine objective:
+    # - Maximize 3+3 lab splits (weight +100)
+    # - Avoid same staff taking 2 consecutive hours in same class (weight -150)
+    # - Keep project hours out of 1st & 2nd hours (weight -80)
+    # - Keep non-major subjects out of 1st hour (weight -40)
+    # - Minimize continuous 5-hour staff days (weight -200)
     obj_terms = []
     if split_3_3_vars:
         obj_terms.append(100 * sum(split_3_3_vars))
     if staff_continuous_5_vars:
-        obj_terms.append(-1 * sum(staff_continuous_5_vars))
+        obj_terms.append(-200 * sum(staff_continuous_5_vars))
+    if consec_staff_class_vars:
+        obj_terms.append(-150 * sum(consec_staff_class_vars))
+    if project_early_vars:
+        obj_terms.append(-80 * sum(project_early_vars))
+    if first_period_non_major_vars:
+        obj_terms.append(-40 * sum(first_period_non_major_vars))
     
     if obj_terms:
         model.Maximize(sum(obj_terms))
