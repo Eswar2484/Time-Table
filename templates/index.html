@@ -1323,7 +1323,8 @@
             </div>
         </div>
         <!-- Desktop buttons (visible on desktop only) -->
-        <div class="header-buttons desktop-only" style="display: flex; gap: 8px;">
+        <div class="header-buttons desktop-only" style="display: flex; gap: 8px; flex-wrap: wrap;">
+            <button class="btn btn-primary" onclick="openSmartImportModal()" style="background:#059669; border-color:#059669; box-shadow: 0 4px 10px rgba(5, 150, 105, 0.2);"><i class="fa-solid fa-wand-magic-sparkles"></i> Auto Setup (Photos + Excel)</button>
             <button class="btn btn-primary" onclick="runDiagnostics()" style="background:#7c3aed; border-color:#7c3aed; box-shadow: 0 4px 10px rgba(124, 58, 237, 0.2);"><i class="fa-solid fa-stethoscope"></i> Check Errors</button>
             <button class="btn btn-secondary" onclick="resetDatabase()"><i class="fa-solid fa-arrows-rotate"></i> Reset Defaults</button>
             <button class="btn btn-secondary" onclick="downloadBackup()"><i class="fa-solid fa-download"></i> Backup Data</button>
@@ -1339,6 +1340,7 @@
                 <i class="fa-solid fa-database"></i> Actions <i class="fa-solid fa-chevron-down" style="font-size:0.75rem;"></i>
             </button>
             <div id="header-actions-dropdown" class="header-dropdown-menu">
+                <button onclick="openSmartImportModal(); closeHeaderActions();" style="color:#059669; font-weight:700;"><i class="fa-solid fa-wand-magic-sparkles"></i> Auto Setup (Photos + Excel)</button>
                 <button onclick="runDiagnostics(); closeHeaderActions();" style="color:#7c3aed; font-weight:700;"><i class="fa-solid fa-stethoscope"></i> Check Errors</button>
                 <button onclick="resetDatabase(); closeHeaderActions();"><i class="fa-solid fa-arrows-rotate"></i> Reset Defaults</button>
                 <button onclick="downloadBackup(); closeHeaderActions();"><i class="fa-solid fa-download"></i> Backup Data</button>
@@ -2214,9 +2216,124 @@
         </div>
     </div>
 
+    <!-- MODAL: SMART AUTO-IMPORT (PHOTOS + WORKLOAD EXCEL) -->
+    <div class="modal" id="modal-smart-import">
+        <div class="modal-content" style="max-width: 920px; width: 95%;">
+            <button class="modal-close" onclick="closeModal('modal-smart-import')"><i class="fa-solid fa-xmark"></i></button>
+            <h3 style="margin-bottom:0.5rem; color:#059669; display:flex; align-items:center; gap:10px;">
+                <i class="fa-solid fa-wand-magic-sparkles"></i> Smart Auto-Import (Curriculum Photos + Workload Excel)
+            </h3>
+            <p style="color:var(--text-muted); font-size:0.88rem; margin-bottom:1.2rem; line-height:1.45;">
+                Automatically create Departments, Subjects (with official codes & weekly hour limits from photos), Staffs (names, working hours, incharges), and 30-hour Class Syllabi directly from your curriculum photos & Excel sheet.
+            </p>
+
+            <!-- STEP 1: UPLOAD FORM -->
+            <div id="smart-import-step1">
+                <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 1rem; margin-bottom: 1rem;">
+                    <div class="form-group" style="margin-bottom:0;">
+                        <label for="si-dept-name">Department Name *</label>
+                        <input type="text" id="si-dept-name" placeholder="e.g. Computer Science" value="Computer Science">
+                        <span style="font-size:0.75rem; color:var(--text-muted);">CS & AI&ML classes can share one department name.</span>
+                    </div>
+                    <div class="form-group" style="margin-bottom:0;">
+                        <label for="si-term">Semester Term</label>
+                        <select id="si-term">
+                            <option value="even" selected>Even Semester (Sem 2 / 4 / 6)</option>
+                            <option value="odd">Odd Semester (Sem 1 / 3 / 5)</option>
+                        </select>
+                    </div>
+                    <div class="form-group" style="margin-bottom:0;">
+                        <label for="si-mode">Import Mode</label>
+                        <select id="si-mode">
+                            <option value="replace_dept" selected>Update / Replace Only This Department</option>
+                            <option value="merge">Merge Into Existing Database</option>
+                            <option value="replace_all">Fresh Setup (Clear Old Data & Start Clean)</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div class="form-group" style="margin-bottom: 1.2rem;">
+                    <label>Workload Excel Sheet (.xls or .xlsx) *</label>
+                    <input type="file" id="si-excel-file" accept=".xls,.xlsx" style="padding: 0.6rem; border: 1.5px dashed #10b981; border-radius: 8px; background: #f0fdf4; width: 100%; cursor: pointer;">
+                </div>
+
+                <div style="background:#f8fafc; border:1px solid var(--border-color); border-radius:10px; padding:1rem; margin-bottom:1rem;">
+                    <label style="font-weight:700; color:var(--primary-color); display:block; margin-bottom:0.7rem;">
+                        <i class="fa-solid fa-images"></i> Curriculum Structure Photos (1st / 2nd / 3rd Year UG & PG)
+                    </label>
+                    <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap:0.75rem;">
+                        <div>
+                            <label for="si-photo-ug1" style="font-size:0.78rem;">UG 1st Year Photo</label>
+                            <input type="file" id="si-photo-ug1" accept="image/*" style="font-size:0.75rem; width:100%;">
+                        </div>
+                        <div>
+                            <label for="si-photo-ug2" style="font-size:0.78rem;">UG 2nd Year Photo</label>
+                            <input type="file" id="si-photo-ug2" accept="image/*" style="font-size:0.75rem; width:100%;">
+                        </div>
+                        <div>
+                            <label for="si-photo-ug3" style="font-size:0.78rem;">UG 3rd Year Photo</label>
+                            <input type="file" id="si-photo-ug3" accept="image/*" style="font-size:0.75rem; width:100%;">
+                        </div>
+                        <div>
+                            <label for="si-photo-pg1" style="font-size:0.78rem;">PG 1st Year Photo</label>
+                            <input type="file" id="si-photo-pg1" accept="image/*" style="font-size:0.75rem; width:100%;">
+                        </div>
+                        <div>
+                            <label for="si-photo-pg2" style="font-size:0.78rem;">PG 2nd Year Photo</label>
+                            <input type="file" id="si-photo-pg2" accept="image/*" style="font-size:0.75rem; width:100%;">
+                        </div>
+                    </div>
+                </div>
+
+                <details style="margin-bottom:1.2rem; font-size:0.82rem; color:var(--text-muted);">
+                    <summary style="cursor:pointer; font-weight:600;">Optional: Gemini Vision API Key (for non-Mac / Cloud OCR)</summary>
+                    <div style="margin-top:0.5rem;">
+                        <input type="password" id="si-gemini-key" placeholder="Leave blank on macOS (uses built-in local Vision OCR)" style="width:100%; padding:0.5rem; border:1px solid var(--border-color); border-radius:6px;">
+                    </div>
+                </details>
+
+                <div id="si-error-box" style="display:none; padding:0.8rem 1rem; border-radius:8px; background:rgba(239,68,68,0.08); border:1px solid var(--danger-color); color:var(--danger-color); font-size:0.86rem; margin-bottom:1rem;"></div>
+
+                <div class="form-actions" style="display:flex; justify-content:flex-end; gap:0.8rem;">
+                    <button type="button" class="btn" onclick="closeModal('modal-smart-import')">Cancel</button>
+                    <button type="button" class="btn btn-primary" id="si-scan-btn" onclick="runSmartImportScan()" style="background:#059669; border-color:#059669;">
+                        <i class="fa-solid fa-magnifying-glass"></i> Scan Photos & Excel &rarr; Preview
+                    </button>
+                </div>
+            </div>
+
+            <!-- STEP 2: EDITABLE PREVIEW -->
+            <div id="smart-import-step2" style="display:none;">
+                <div id="si-summary-bar" style="display:flex; gap:0.6rem; flex-wrap:wrap; margin-bottom:0.8rem;"></div>
+                <div id="si-warnings-box" style="display:none; padding:0.75rem 1rem; border-radius:8px; background:#fffbeb; border:1px solid #f59e0b; color:#92400e; font-size:0.82rem; margin-bottom:0.9rem; max-height:110px; overflow-y:auto;"></div>
+
+                <div style="display:flex; gap:0.5rem; margin-bottom:0.8rem; border-bottom:1px solid var(--border-color); padding-bottom:0.5rem;">
+                    <button type="button" class="btn btn-secondary si-tab-btn" onclick="switchSmartPreviewTab('classes', this)" style="background:var(--primary-color); color:#fff;">Classes & 30h Syllabi</button>
+                    <button type="button" class="btn btn-secondary si-tab-btn" onclick="switchSmartPreviewTab('subjects', this)">Extracted Subjects</button>
+                    <button type="button" class="btn btn-secondary si-tab-btn" onclick="switchSmartPreviewTab('staffs', this)">Staff & Incharges</button>
+                </div>
+
+                <div id="si-preview-classes" class="si-preview-panel" style="max-height:360px; overflow-y:auto;"></div>
+                <div id="si-preview-subjects" class="si-preview-panel" style="max-height:360px; overflow-y:auto; display:none;"></div>
+                <div id="si-preview-staffs" class="si-preview-panel" style="max-height:360px; overflow-y:auto; display:none;"></div>
+
+                <div class="form-actions" style="display:flex; justify-content:space-between; margin-top:1.2rem;">
+                    <button type="button" class="btn btn-secondary" onclick="backToSmartImportStep1()"><i class="fa-solid fa-arrow-left"></i> Back & Re-upload</button>
+                    <div style="display:flex; gap:0.7rem;">
+                        <button type="button" class="btn" onclick="closeModal('modal-smart-import')">Cancel</button>
+                        <button type="button" class="btn btn-primary" onclick="confirmSmartImportApply()" style="background:#059669; border-color:#059669;">
+                            <i class="fa-solid fa-check-double"></i> Confirm & Save All to App
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <!-- JS SCRIPT -->
     <script>
         // Application State
+        const SERVER_DATA_VERSION = "{{ server_data_version | default('0') }}";
         let appData = {
             departments: [],
             staffs: [],
@@ -2918,8 +3035,9 @@
                 localStorage.setItem('user_name', userName.trim());
             }
 
-            if (!fromServer) {
-                // Check if local database exists
+            const cachedVer = localStorage.getItem('server_data_version');
+            if (!fromServer && cachedVer === SERVER_DATA_VERSION) {
+                // Check if local database exists and matches latest server data version
                 const localDataStr = localStorage.getItem('timetable_db');
                 if (localDataStr) {
                     try {
@@ -2938,6 +3056,7 @@
                 .then(res => res.json())
                 .then(data => {
                     localStorage.setItem('timetable_db', JSON.stringify(data));
+                    localStorage.setItem('server_data_version', SERVER_DATA_VERSION);
                     initializeData(data);
                     logActivity("LOAD_PAGE", "Fetched database from server");
                 })
@@ -2952,6 +3071,23 @@
             activeTimetableEven = data.timetable_even || null;
             if (!activeTimetableOdd && data.timetable) {
                 activeTimetableOdd = data.timetable;
+            }
+
+            // Auto-switch active term to 'even' when only even semester data exists
+            const hasOddClasses = (data.classes || []).some(c => (c.syllabus || []).length > 0);
+            const hasEvenClasses = (data.classes || []).some(c => (c.even_syllabus || []).length > 0);
+            if (!hasOddClasses && hasEvenClasses) {
+                currentSemesterMode = "even";
+                document.querySelectorAll('#tab-classes .btn-group .btn, #classes-term-toggle .btn').forEach(b => {
+                    b.classList.toggle('active', b.textContent.toLowerCase().includes('even'));
+                });
+            }
+            const hasOddTT = activeTimetableOdd && Object.keys(activeTimetableOdd).length > 0;
+            const hasEvenTT = activeTimetableEven && Object.keys(activeTimetableEven).length > 0;
+            if (!hasOddTT && hasEvenTT) {
+                currentTimetableTerm = "even";
+                const ttTermSel = document.getElementById("timetable-term-select");
+                if (ttTermSel) ttTermSel.value = "even";
             }
             
             activeTimetable = currentTimetableTerm === "odd" ? activeTimetableOdd : activeTimetableEven;
@@ -5236,13 +5372,26 @@
             .then(report => {
                 container.innerHTML = '';
                 if (report.status === 'PASS' && report.issues.length === 0) {
-                    container.innerHTML = `
-                        <div style="background: rgba(22, 163, 74, 0.08); border: 1px solid var(--success-color); border-radius: 12px; padding: 1.8rem; text-align: center;">
-                            <i class="fa-solid fa-circle-check" style="font-size: 2.8rem; color: var(--success-color); margin-bottom: 0.8rem;"></i>
-                            <h4 style="color: var(--success-color); font-size: 1.2rem; margin-bottom: 0.4rem;">No Conflicts or Errors Found!</h4>
-                            <p style="color: var(--text-main); font-size: 0.95rem; line-height: 1.5;">All staff pool capacities, subject allocations, and fixed slot timings are 100% mathematically valid. You can generate timetables without any issues.</p>
+                    let passHtml = `
+                        <div style="background: rgba(22, 163, 74, 0.08); border: 1px solid var(--success-color); border-radius: 12px; padding: 1.5rem; text-align: center;">
+                            <i class="fa-solid fa-circle-check" style="font-size: 2.5rem; color: var(--success-color); margin-bottom: 0.7rem;"></i>
+                            <h4 style="color: var(--success-color); font-size: 1.15rem; margin-bottom: 0.4rem;">No Conflicts or Errors Found!</h4>
+                            <p style="color: var(--text-main); font-size: 0.92rem; line-height: 1.5;">All active department constraints, staff capacities, and fixed slot timings are 100% mathematically valid. You can generate timetables now.</p>
                         </div>
                     `;
+                    if (report.warnings && report.warnings.length > 0) {
+                        passHtml += `
+                            <div style="margin-top:1rem; background:#fffbeb; border:1px solid #f59e0b; border-radius:10px; padding:0.9rem 1rem; text-align:left;">
+                                <div style="font-weight:700; color:#92400e; font-size:0.88rem; margin-bottom:0.4rem;">
+                                    <i class="fa-solid fa-circle-info"></i> ${report.warnings.length} Non-Blocking Notice(s) (Pending Other Departments):
+                                </div>
+                                <ul style="margin:0 0 0 1.2rem; font-size:0.82rem; color:#78350f; max-height:140px; overflow-y:auto; line-height:1.45;">
+                                    ${report.warnings.slice(0, 15).map(w => `<li><strong>${w.title}:</strong> ${w.details}</li>`).join('')}
+                                </ul>
+                            </div>
+                        `;
+                    }
+                    container.innerHTML = passHtml;
                 } else {
                     let html = `
                         <div style="background: rgba(220, 38, 38, 0.06); border: 1px solid var(--danger-color); border-radius: 10px; padding: 0.8rem 1rem; color: var(--danger-color); font-weight: 700; font-size: 0.9rem; display:flex; align-items:center; gap:0.5rem;">
@@ -5791,6 +5940,233 @@
             });
 
             event.target.value = '';
+        }
+
+        // ==============================================================================
+        // SMART AUTO-IMPORT (CURRICULUM PHOTOS + WORKLOAD EXCEL)
+        // ==============================================================================
+        let smartImportPreviewData = null;
+
+        function openSmartImportModal() {
+            const modal = document.getElementById("modal-smart-import");
+            if (!modal) return;
+            backToSmartImportStep1();
+            document.getElementById("si-error-box").style.display = "none";
+            modal.classList.add("active");
+        }
+
+        function backToSmartImportStep1() {
+            document.getElementById("smart-import-step1").style.display = "block";
+            document.getElementById("smart-import-step2").style.display = "none";
+        }
+
+        function switchSmartPreviewTab(tab, btn) {
+            document.querySelectorAll(".si-preview-panel").forEach(el => el.style.display = "none");
+            document.querySelectorAll(".si-tab-btn").forEach(b => {
+                b.style.background = "";
+                b.style.color = "";
+            });
+            document.getElementById("si-preview-" + tab).style.display = "block";
+            if (btn) {
+                btn.style.background = "var(--primary-color)";
+                btn.style.color = "#fff";
+            }
+        }
+
+        function runSmartImportScan() {
+            const dept = (document.getElementById("si-dept-name").value || "").trim();
+            const term = document.getElementById("si-term").value || "even";
+            const mode = document.getElementById("si-mode").value || "replace_dept";
+            const excelInput = document.getElementById("si-excel-file");
+            const errBox = document.getElementById("si-error-box");
+            errBox.style.display = "none";
+
+            if (!dept) {
+                errBox.innerText = "Please enter a Department Name.";
+                errBox.style.display = "block";
+                return;
+            }
+            if (!excelInput.files || !excelInput.files[0]) {
+                errBox.innerText = "Please upload the Workload Excel sheet (.xls or .xlsx).";
+                errBox.style.display = "block";
+                return;
+            }
+
+            const fd = new FormData();
+            fd.append("department", dept);
+            fd.append("term", term);
+            fd.append("mode", mode);
+            fd.append("excel_file", excelInput.files[0]);
+            const geminiKey = (document.getElementById("si-gemini-key").value || "").trim();
+            if (geminiKey) fd.append("gemini_api_key", geminiKey);
+
+            const photoFields = [
+                ["photo_ug_1", "si-photo-ug1"],
+                ["photo_ug_2", "si-photo-ug2"],
+                ["photo_ug_3", "si-photo-ug3"],
+                ["photo_pg_1", "si-photo-pg1"],
+                ["photo_pg_2", "si-photo-pg2"]
+            ];
+            photoFields.forEach(([key, id]) => {
+                const el = document.getElementById(id);
+                if (el && el.files && el.files[0]) fd.append(key, el.files[0]);
+            });
+
+            const scanBtn = document.getElementById("si-scan-btn");
+            const origHtml = scanBtn.innerHTML;
+            scanBtn.disabled = true;
+            scanBtn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Scanning Photos & Excel...`;
+
+            fetch("/api/smart_import/parse", { method: "POST", body: fd })
+                .then(res => res.json())
+                .then(resp => {
+                    scanBtn.disabled = false;
+                    scanBtn.innerHTML = origHtml;
+                    if (resp.status !== "SUCCESS") {
+                        errBox.innerText = resp.message || "Failed to parse files.";
+                        errBox.style.display = "block";
+                        return;
+                    }
+                    smartImportPreviewData = resp.data;
+                    renderSmartImportPreview(resp);
+                    document.getElementById("smart-import-step1").style.display = "none";
+                    document.getElementById("smart-import-step2").style.display = "block";
+                })
+                .catch(err => {
+                    scanBtn.disabled = false;
+                    scanBtn.innerHTML = origHtml;
+                    errBox.innerText = "Network error during scan: " + err;
+                    errBox.style.display = "block";
+                });
+        }
+
+        function renderSmartImportPreview(resp) {
+            const d = resp.data;
+            const summary = resp.summary || {};
+            document.getElementById("si-summary-bar").innerHTML = `
+                <span class="badge badge-cyan">Department: ${summary.department || ''}</span>
+                <span class="badge badge-green">Staffs: ${d.staffs.length}</span>
+                <span class="badge badge-green">Subjects: ${d.subjects.length}</span>
+                <span class="badge badge-green">Classes: ${d.classes.length}</span>
+            `;
+
+            const warnBox = document.getElementById("si-warnings-box");
+            if (resp.warnings && resp.warnings.length > 0) {
+                warnBox.style.display = "block";
+                warnBox.innerHTML = `<strong><i class="fa-solid fa-triangle-exclamation"></i> Notes (${resp.warnings.length}):</strong><ul style="margin:4px 0 0 1.2rem;">` +
+                    resp.warnings.map(w => `<li>${w}</li>`).join("") + `</ul>`;
+            } else {
+                warnBox.style.display = "none";
+            }
+
+            const subMap = {};
+            d.subjects.forEach(s => { subMap[s.code] = s; });
+            const staffMap = {};
+            d.staffs.forEach(s => { staffMap[String(s.id)] = s.name; });
+            const termKey = (summary.term === "odd") ? "syllabus" : "even_syllabus";
+
+            // Classes panel
+            let clsHtml = d.classes.map(cl => {
+                const syl = cl[termKey] || [];
+                const tot = syl.reduce((a, b) => a + (b.hours || 0), 0);
+                const incName = staffMap[String(cl.incharge)] || (cl.incharge || "None");
+                const rowsHtml = syl.map(it => {
+                    const sub = subMap[it.subject_code] || {};
+                    const stName = it.staff_id ? (staffMap[String(it.staff_id)] || it.staff_id) : '<span style="color:#b45309; font-style:italic;">Pending Dept</span>';
+                    return `<tr>
+                        <td style="padding:4px 8px;"><code>${it.subject_code}</code></td>
+                        <td style="padding:4px 8px;">${sub.name || ''}</td>
+                        <td style="padding:4px 8px;">${sub.type || 'Theory'}</td>
+                        <td style="padding:4px 8px;"><strong>${it.hours}h</strong></td>
+                        <td style="padding:4px 8px;">${stName}</td>
+                    </tr>`;
+                }).join("");
+                return `
+                    <div style="border:1px solid var(--border-color); border-radius:8px; margin-bottom:0.8rem; overflow:hidden;">
+                        <div style="background:#f1f5f9; padding:0.5rem 0.8rem; display:flex; justify-content:space-between; align-items:center; font-size:0.86rem;">
+                            <div><strong>${cl.name}</strong> <span style="color:var(--text-muted);">(${cl.department})</span></div>
+                            <div>Incharge: <strong>${incName}</strong> &nbsp;|&nbsp; <span class="badge ${tot === 30 ? 'badge-green' : 'badge-cyan'}">${tot} / 30 hrs</span></div>
+                        </div>
+                        <table style="width:100%; font-size:0.8rem; border-collapse:collapse;">${rowsHtml}</table>
+                    </div>
+                `;
+            }).join("");
+            document.getElementById("si-preview-classes").innerHTML = clsHtml;
+
+            // Editable Subjects panel
+            let subHtml = `<table style="width:100%; font-size:0.82rem;"><thead><tr><th>Code</th><th>Subject Name</th><th>Type</th><th>Department</th><th>Semester</th></tr></thead><tbody>`;
+            d.subjects.forEach((s, idx) => {
+                subHtml += `<tr>
+                    <td><input type="text" value="${s.code}" onchange="updatePreviewSubject(${idx}, 'code', this.value)" style="width:115px; padding:3px 6px; font-size:0.8rem;"></td>
+                    <td><input type="text" value="${s.name}" onchange="updatePreviewSubject(${idx}, 'name', this.value)" style="width:230px; padding:3px 6px; font-size:0.8rem;"></td>
+                    <td><select onchange="updatePreviewSubject(${idx}, 'type', this.value)" style="padding:3px; font-size:0.8rem;">
+                        <option value="Theory" ${s.type === 'Theory' ? 'selected' : ''}>Theory</option>
+                        <option value="Lab" ${s.type === 'Lab' ? 'selected' : ''}>Lab</option>
+                        <option value="Project" ${s.type === 'Project' ? 'selected' : ''}>Project</option>
+                    </select></td>
+                    <td><input type="text" value="${s.department}" onchange="updatePreviewSubject(${idx}, 'department', this.value)" style="width:130px; padding:3px 6px; font-size:0.8rem;"></td>
+                    <td>${s.semester || ''}</td>
+                </tr>`;
+            });
+            subHtml += `</tbody></table>`;
+            document.getElementById("si-preview-subjects").innerHTML = subHtml;
+
+            // Editable Staffs panel
+            let stHtml = `<table style="width:100%; font-size:0.82rem;"><thead><tr><th>ID</th><th>Staff Name</th><th>Department</th><th>Working Hours</th></tr></thead><tbody>`;
+            d.staffs.forEach((s, idx) => {
+                stHtml += `<tr>
+                    <td><strong>${s.id}</strong></td>
+                    <td><input type="text" value="${s.name}" onchange="smartImportPreviewData.staffs[${idx}].name = this.value" style="width:220px; padding:3px 6px; font-size:0.8rem;"></td>
+                    <td>${s.department}</td>
+                    <td><input type="number" min="1" max="40" value="${s.max_hours}" onchange="smartImportPreviewData.staffs[${idx}].max_hours = parseInt(this.value) || 20" style="width:70px; padding:3px 6px; font-size:0.8rem;"></td>
+                </tr>`;
+            });
+            stHtml += `</tbody></table>`;
+            document.getElementById("si-preview-staffs").innerHTML = stHtml;
+        }
+
+        function updatePreviewSubject(idx, field, val) {
+            if (!smartImportPreviewData) return;
+            const oldCode = smartImportPreviewData.subjects[idx].code;
+            smartImportPreviewData.subjects[idx][field] = val.trim();
+            if (field === "code" && val.trim() && oldCode !== val.trim()) {
+                const newCode = val.trim();
+                smartImportPreviewData.staffs.forEach(st => {
+                    st.subjects = (st.subjects || []).map(c => c === oldCode ? newCode : c);
+                });
+                smartImportPreviewData.classes.forEach(cl => {
+                    ['syllabus', 'even_syllabus'].forEach(tk => {
+                        (cl[tk] || []).forEach(it => {
+                            if (it.subject_code === oldCode) it.subject_code = newCode;
+                        });
+                    });
+                });
+            }
+        }
+
+        function confirmSmartImportApply() {
+            if (!smartImportPreviewData) return;
+            fetch("/api/smart_import/apply", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ data: smartImportPreviewData })
+            })
+            .then(res => res.json())
+            .then(resp => {
+                if (resp.status === "SUCCESS") {
+                    closeModal("modal-smart-import");
+                    localStorage.removeItem("timetable_db");
+                    fetchData(true);
+                    activeTimetable = null;
+                    document.getElementById("timetable-grid-wrapper").innerHTML = "";
+                    document.getElementById("solver-status").innerHTML = "";
+                    showToast("Smart Import saved successfully! Check Classes, Staffs & Subjects tabs.", "success");
+                    logMessage("Smart Auto-Import applied successfully from Excel & Curriculum Photos.", "success");
+                } else {
+                    alert("Save failed: " + (resp.message || "Unknown error"));
+                }
+            })
+            .catch(err => alert("Network error while saving import: " + err));
         }
 
         // Mobile Actions Dropdown Toggle

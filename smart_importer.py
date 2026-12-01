@@ -1,0 +1,1252 @@
+import base64
+import copy
+import difflib
+import io
+import json
+import os
+import re
+import shutil
+import subprocess
+import tempfile
+import urllib.request
+from typing import Any, Dict, List, Optional, Tuple
+
+try:
+    import cv2
+    import numpy as np
+    HAS_CV2 = True
+except ImportError:
+    HAS_CV2 = False
+
+try:
+    from PIL import Image
+    HAS_PIL = True
+except ImportError:
+    HAS_PIL = False
+
+
+SWIFT_OCR_SOURCE = r"""
+import Vision
+import AppKit
+import Foundation
+
+if CommandLine.arguments.count < 2 {
+    exit(1)
+}
+let path = CommandLine.arguments[1]
+let url = URL(fileURLWithPath: path)
+guard let img = NSImage(contentsOf: url),
+      let cgImg = img.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
+    exit(1)
+}
+let req = VNRecognizeTextRequest { request, error in
+    guard let obs = request.results as? [VNRecognizedTextObservation] else { return }
+    for o in obs {
+        if let top = o.topCandidates(1).first {
+            let box = o.boundingBox
+            print(String(format: "%.5f|%.5f|%.5f|%.5f|%@", box.origin.x, box.origin.y, box.size.width, box.size.height, top.string))
+        }
+    }
+}
+req.recognitionLevel = .accurate
+req.usesLanguageCorrection = false
+let handler = VNImageRequestHandler(cgImage: cgImg, options: [:])
+try? handler.perform([req])
+"""
+
+_OCR_BIN_PATH = "/tmp/timetable_vision_ocr"
+
+
+def _ensure_mac_ocr_binary() -> Optional[str]:
+    """Compiles a tiny macOS Vision OCR helper binary once into /tmp if swiftc is available."""
+    if os.path.exists(_OCR_BIN_PATH) and os.access(_OCR_BIN_PATH, os.X_OK):
+        return _OCR_BIN_PATH
+    swiftc = shutil.which("swiftc")
+    if not swiftc:
+        return None
+    swift_src = "/tmp/timetable_vision_ocr.swift"
+    with open(swift_src, "w", encoding="utf-8") as f:
+        f.write(SWIFT_OCR_SOURCE)
+    try:
+        subprocess.run([swiftc, "-O", swift_src, "-o", _OCR_BIN_PATH], check=True, capture_output=True)
+        return _OCR_BIN_PATH
+    except Exception:
+        return None
+
+
+def _run_vision_ocr_boxes(pil_img: "Image.Image", scale: int = 3, pad: int = 45) -> List[Tuple[float, float, str]]:
+    """
+    Runs macOS Vision OCR on an upscaled, padded RGB image and returns
+    (center_x, center_y, text) mapped back to original pil_img pixel coordinates.
+    """
+    ocr_bin = _ensure_mac_ocr_binary()
+    if not ocr_bin or not HAS_PIL:
+        return []
+    w, h = pil_img.size
+    if w < 2 or h < 2:
+        return []
+    up = pil_img.convert("RGB").resize((w * scale, h * scale), Image.Resampling.LANCZOS)
+    padded = Image.new("RGB", (up.width + pad * 2, up.height + pad * 2), (255, 255, 255))
+    padded.paste(up, (pad, pad))
+    pw, ph = padded.size
+
+    fd, tmp_path = tempfile.mkstemp(suffix=".png", prefix="tt_ocr_")
+    os.close(fd)
+    try:
+        padded.save(tmp_path)
+        res = subprocess.run([ocr_bin, tmp_path], capture_output=True, text=True, timeout=30)
+        boxes = []
+        for line in res.stdout.splitlines():
+            parts = line.split("|", 4)
+            if len(parts) != 5:
+                continue
+            nx, ny, nw, nh, txt = (
+                float(parts[0]),
+                float(parts[1]),
+                float(parts[2]),
+                float(parts[3]),
+                parts[4].strip(),
+            )
+            if not txt:
+                continue
+            px_left = (nx * pw - pad) / float(scale)
+            px_w = (nw * pw) / float(scale)
+            py_top = ((1.0 - (ny + nh)) * ph - pad) / float(scale)
+            py_bot = ((1.0 - ny) * ph - pad) / float(scale)
+            boxes.append((px_left + px_w / 2.0, (py_top + py_bot) / 2.0, txt))
+        return boxes
+    finally:
+        if os.path.exists(tmp_path):
+            os.remove(tmp_path)
+
+
+def _find_horizontal_lines(thr_full: "np.ndarray", x1: int, x2: int, min_ratio: float = 0.55) -> List[int]:
+    """
+    Uses morphological horizontal line extraction to erase text glyphs and keep ONLY
+    actual horizontal table grid borders inside [x1:x2], returning clustered Y-coordinates.
+    """
+    h, w = thr_full.shape
+    col_w = max(1, x2 - x1)
+    if h <= 0 or col_w <= 4:
+        return [0, max(0, h - 1)]
+    sub = thr_full[:, x1:x2]
+    k_len = max(12, int(col_w * min_ratio))
+    h_kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (k_len, 1))
+    lines_img = cv2.morphologyEx(sub, cv2.MORPH_OPEN, h_kernel)
+    row_sums = lines_img.sum(axis=1) / 255.0
+    ys = [y for y in range(h) if row_sums[y] >= col_w * (min_ratio * 0.65)]
+    groups: List[List[int]] = []
+    for y in ys:
+        if not groups or y - groups[-1][-1] > 5:
+            groups.append([y])
+        else:
+            groups[-1].append(y)
+    bounds = [int(np.mean(g)) for g in groups]
+    if not bounds or bounds[0] > 10:
+        bounds.insert(0, 0)
+    if bounds[-1] < h - 10:
+        bounds.append(h - 1)
+    return bounds
+
+
+def _clean_course_code(raw_code: str) -> str:
+    """Cleans common OCR errors in university course codes (e.g. U26TCC202TA, P24NCC010PA)."""
+    code = re.sub(r"[^A-Za-z0-9]", "", raw_code.upper())
+    if not code:
+        return ""
+    # Typical pattern: [U|P] + 2 digits + 2-3 letters + 3 digits + 2 letters (TA/PA/JA)
+    m = re.match(r"^([UP])([0-9OISZ]{2})([A-Z0-9]{2,3})([0-9OISZ]{3})([A-Z]{2})$", code)
+    if m:
+        p1, d1, mid, d2, suf = m.groups()
+        trans = str.maketrans({"O": "0", "I": "1", "S": "5", "Z": "2"})
+        d1 = d1.translate(trans)
+        d2 = d2.translate(trans)
+        mid = mid.translate(str.maketrans({"0": "O", "1": "I"}))
+        return f"{p1}{d1}{mid}{d2}{suf}"
+    return code
+
+
+def _clean_subject_title(raw_title: str) -> str:
+    """Normalizes common OCR quirks in subject titles."""
+    t = re.sub(r"\s+", " ", raw_title).strip()
+    t = re.sub(r"\bAl\b", "AI", t)
+    t = re.sub(r"\bloT\b", "IoT", t)
+    t = re.sub(r"\bNaturai\b", "Natural", t, flags=re.IGNORECASE)
+    t = re.sub(r"\bPoctry\b", "Poetry", t, flags=re.IGNORECASE)
+    t = re.sub(r"\bPrograaming\b", "Programming", t, flags=re.IGNORECASE)
+    t = re.sub(r"\bIl\b", "II", t)
+    t = re.sub(r"\b11\b", "II", t)
+    t = re.sub(r"^Net Programming\b", ".Net Programming", t)
+    t = t.replace(" - ", " - ").strip()
+    return t
+
+
+def _parse_hours_token(raw_hrs: str) -> Optional[int]:
+    """Extracts an integer hours value from OCR hours text."""
+    s = raw_hrs.strip().upper()
+    if not s or s in ("-", "TH", "IH", "HOURS", "HRS"):
+        return None
+    if s in ("S",):
+        return 5
+    if s in ("Z",):
+        return 2
+    if s in ("I", "L"):
+        return 1
+    if s in ("B",):
+        return 8
+    s_norm = s.replace("O", "0").replace("S", "5").replace("I", "1")
+    m = re.search(r"\d+", s_norm)
+    if m:
+        val = int(m.group(0))
+        if 1 <= val <= 15:
+            return val
+    return None
+
+
+def _infer_subject_type(code: str, name: str) -> str:
+    """Infers Theory / Lab / Project from subject code suffix and title."""
+    c_up = (code or "").upper()
+    n_low = (name or "").lower()
+    if c_up.endswith("JA") or "project" in n_low:
+        return "Project"
+    if c_up.endswith("PA") or " lab" in n_low or n_low.endswith("lab") or "practical" in n_low:
+        return "Lab"
+    return "Theory"
+
+
+def infer_subject_department(code: str, name: str, default_dept: str) -> str:
+    """
+    Infers whether a curriculum photo subject belongs to an external common department
+    (Tamil, English, Maths, Physics, NME, Softskill, General) or the primary department.
+    """
+    c_up = (code or "").upper()
+    n_low = (name or "").lower()
+
+    if any(k in n_low for k in ["basic tamil", "special tamil", "energy economy"]) or re.match(r"^[UP]\d{2}(NCC|YCC|ZCC)", c_up):
+        return "NME"
+    if any(k in n_low for k in ["thamizh", "tamil", "ramodantam", "alankara"]) or re.match(r"^[UP]\d{2}(TCC|SCC)", c_up):
+        return "Tamil"
+    if "english" in n_low or re.match(r"^[UP]\d{2}ECC", c_up):
+        return "English"
+    if any(k in n_low for k in ["discrete math", "numerical methods", "mathematics", "statistics"]) or re.match(r"^[UP]\d{2}AMC", c_up):
+        return "Maths"
+    if "physics" in n_low or re.match(r"^[UP]\d{2}ACS", c_up):
+        return "Physics"
+    if "soft skill" in n_low or "softskill" in n_low:
+        return "Softskill"
+    if any(k in n_low for k in ["environmental studies", "gender studies", "value education", "extension"]) or re.match(r"^[UP]\d{2}UCC", c_up):
+        return "General"
+    return default_dept
+
+
+def guess_year_label_from_filename_or_text(filename: str, boxes_text: str, default_term: str = "even") -> str:
+    """Guesses academic year label (e.g. 'UG 1st year even') from filename or photo text."""
+    fn = (filename or "").lower()
+    txt = (boxes_text or "").lower()
+    is_pg = ("pg" in fn) or ("msc" in fn) or ("m.sc" in fn) or bool(re.search(r"\bp\d{2}[a-z]{2,3}\d{3}", txt))
+    level = "PG" if is_pg else "UG"
+
+    year_num = 1
+    if any(k in fn for k in ["3rd", "iii", "year3", "sem5", "sem6", "sem 5", "sem 6"]) or "vi semester" in txt or "v semester" in txt or "semester vi" in txt:
+        year_num = 3
+    elif any(k in fn for k in ["2nd", "ii", "year2", "sem3", "sem4", "sem 3", "sem 4"]) or "iv semester" in txt or "iii semester" in txt or "semester iv" in txt:
+        year_num = 2
+    elif any(k in fn for k in ["1st", "i ", "year1", "sem1", "sem2", "sem 1", "sem 2"]) or "semester ii" in txt or "semester i" in txt or "ii semester" in txt:
+        year_num = 1
+    else:
+        # Infer from first code digit (2xx -> yr 1, 4xx -> yr 2, 6xx -> yr 3)
+        m = re.search(r"[up]\d{2}[a-z]{2,3}(\d)\d{2}", txt)
+        if m:
+            sem_digit = int(m.group(1))
+            if sem_digit in (5, 6):
+                year_num = 3
+            elif sem_digit in (3, 4):
+                year_num = 2
+            else:
+                year_num = 1
+
+    if level == "PG" and year_num > 2:
+        year_num = 2
+    ord_map = {1: "1st", 2: "2nd", 3: "3rd"}
+    return f"{level} {ord_map[year_num]} year {default_term}"
+
+
+def _extract_curriculum_gemini(image_bytes: bytes, api_key: str, department: str, year_label: str) -> Optional[List[Dict[str, Any]]]:
+    """Optional Gemini Vision API fallback if user supplies a Gemini API key."""
+    if not api_key:
+        return None
+    b64 = base64.b64encode(image_bytes).decode("ascii")
+    prompt = (
+        "Extract the university curriculum table from this image into strict JSON.\n"
+        "Return a JSON array of curriculum slots (each slot corresponds to one row or merged elective group sharing an Hours value).\n"
+        "Format:\n"
+        '[{"hours": 5, "options": [{"code": "U23LCS608TA", "name": "Artificial Intelligence", "type": "Theory"}]}]\n'
+        "Rules:\n"
+        "- Skip TOTAL, Extension, and Comprehensive Examination rows that have '-' or no weekly hours.\n"
+        "- Code ending in PA or title containing Lab -> type='Lab'; code ending in JA or title containing Project -> type='Project'; else type='Theory'.\n"
+        "- When multiple elective/language subjects share ONE merged hours cell (like 3 electives under 5 hours, or Tamil/Sanskrit under 4 hours), put them together in 'options' of that single slot.\n"
+        "- If a course has no printed code, generate a clean empty string '' for code.\n"
+        "Return ONLY raw JSON array."
+    )
+    payload = {
+        "contents": [{
+            "parts": [
+                {"text": prompt},
+                {"inline_data": {"mime_type": "image/jpeg", "data": b64}}
+            ]
+        }]
+    }
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={api_key.strip()}"
+    req = urllib.request.Request(
+        url,
+        data=json.dumps(payload).encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=45) as resp:
+            body = json.loads(resp.read().decode("utf-8"))
+        text = body["candidates"][0]["content"]["parts"][0]["text"]
+        text = re.sub(r"^```(?:json)?|```$", "", text.strip(), flags=re.MULTILINE).strip()
+        groups = json.loads(text)
+        cleaned_groups = []
+        idx_auto = 1
+        for g in groups:
+            hrs = int(g.get("hours") or 0)
+            if hrs <= 0:
+                continue
+            opts = []
+            for o in g.get("options", []):
+                name = _clean_subject_title(o.get("name", ""))
+                if not name:
+                    continue
+                code = _clean_course_code(o.get("code", ""))
+                if not code:
+                    code = _make_auto_subject_code(department, year_label, name, idx_auto)
+                    idx_auto += 1
+                stype = o.get("type") or _infer_subject_type(code, name)
+                sdept = infer_subject_department(code, name, department)
+                opts.append({"code": code, "name": name, "type": stype, "department": sdept})
+            if opts:
+                cleaned_groups.append({"hours": hrs, "options": opts})
+        return cleaned_groups
+    except Exception:
+        return None
+
+
+def _make_auto_subject_code(department: str, year_label: str, name: str, seq: int) -> str:
+    dept_tag = re.sub(r"[^A-Z]", "", department.upper())[:3] or "SUB"
+    lvl = "P" if "PG" in year_label.upper() else "U"
+    yr_m = re.search(r"(\d)", year_label)
+    yr = yr_m.group(1) if yr_m else "1"
+    suf = "JA" if "project" in name.lower() else ("PA" if "lab" in name.lower() else "TA")
+    return f"{lvl}{dept_tag}{yr}0{seq:02d}{suf}"
+
+
+def parse_curriculum_photo(
+    image_bytes: bytes,
+    filename: str = "",
+    department: str = "Computer Science",
+    year_label: Optional[str] = None,
+    default_term: str = "even",
+    gemini_api_key: Optional[str] = None,
+) -> Dict[str, Any]:
+    """
+    Extracts curriculum subject groups (code, name, type, department, hours) from an image.
+    Uses Gemini Vision if api_key is provided, otherwise macOS Vision OCR + OpenCV grid detection.
+    """
+    if not HAS_PIL:
+        return {"year_label": year_label or f"UG 1st year {default_term}", "groups": [], "engine": "unavailable"}
+
+    im = Image.open(io.BytesIO(image_bytes))
+    W, H = im.size
+
+    # Initial OCR scan (or Gemini)
+    boxes = _run_vision_ocr_boxes(im, scale=3, pad=45)
+    all_text = "\n".join(t for _, _, t in boxes)
+    resolved_year = year_label or guess_year_label_from_filename_or_text(filename, all_text, default_term=default_term)
+
+    if gemini_api_key:
+        g_groups = _extract_curriculum_gemini(image_bytes, gemini_api_key, department, resolved_year)
+        if g_groups is not None:
+            return {"year_label": resolved_year, "groups": g_groups, "engine": "gemini-vision"}
+
+    if not boxes:
+        return {"year_label": resolved_year, "groups": [], "engine": "no-ocr"}
+
+    # Detect grid column and row lines with OpenCV
+    c1, c2, c3 = int(W * 0.34), int(W * 0.87), W
+    h_name = [0, H]
+    h_hrs = [0, H]
+
+    if HAS_CV2:
+        arr = cv2.cvtColor(np.array(im.convert("RGB")), cv2.COLOR_RGB2GRAY)
+        inv = 255 - arr
+        thr = cv2.adaptiveThreshold(inv, 255, cv2.ADAPTIVE_THRESH_MEAN_C, cv2.THRESH_BINARY, 15, -5)
+        v_kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (1, max(H // 4, 20)))
+        v_lines = cv2.morphologyEx(thr, cv2.MORPH_OPEN, v_kernel)
+        v_sum = v_lines.sum(axis=0) / 255.0
+        v_cols = [x for x in range(W) if v_sum[x] > H * 0.25]
+        col_xs: List[List[int]] = []
+        for x in v_cols:
+            if not col_xs or x - col_xs[-1][-1] > 10:
+                col_xs.append([x])
+            else:
+                col_xs[-1].append(x)
+        bounds = [int(np.mean(g)) for g in col_xs]
+        inner = [x for x in bounds if 20 < x < W - 12]
+        if len(inner) >= 2:
+            c1, c2 = inner[0], inner[1]
+            if len(inner) >= 3:
+                c3 = inner[2]
+        h_name = _find_horizontal_lines(thr, c1 + 4, max(c1 + 6, c2 - 4), min_ratio=0.55)
+        h_hrs = _find_horizontal_lines(thr, c2 + 3, max(c2 + 5, c3 - 3), min_ratio=0.45)
+
+    # Filter out header & TOTAL noise boxes and classify into columns
+    code_boxes = []
+    name_boxes = []
+    hrs_boxes = []
+    for cx, cy, txt in boxes:
+        t_low = txt.lower().strip()
+        if any(h in t_low for h in ["semester", "course code", "course title", "course", "total"]):
+            if t_low in ("course", "code", "course title", "ih", "th", "total") or "semester" in t_low:
+                continue
+        if cx < c1:
+            code_boxes.append((cx, cy, txt))
+        elif cx < c2:
+            name_boxes.append((cx, cy, txt))
+        else:
+            hrs_boxes.append((cx, cy, txt))
+
+    # Build individual rows from h_name bands
+    raw_rows = []
+    for i in range(len(h_name) - 1):
+        y1, y2 = h_name[i], h_name[i + 1]
+        if y2 - y1 < 10:
+            continue
+        r_codes = [b for b in code_boxes if y1 - 4 <= b[1] <= y2 + 4]
+        r_names = [b for b in name_boxes if y1 - 4 <= b[1] <= y2 + 4]
+        r_codes.sort(key=lambda b: b[1])
+        r_names.sort(key=lambda b: b[1])
+
+        joined_name = _clean_subject_title(" ".join(b[2] for b in r_names))
+        joined_code = _clean_course_code("".join(b[2] for b in r_codes))
+
+        n_low = joined_name.lower()
+        if not joined_name and not joined_code:
+            continue
+        if any(skip in n_low for skip in ["semester", "course title", "total", "extension", "comprehensive examination"]):
+            continue
+        if joined_code == "TOTAL" or joined_code.startswith("COURSE"):
+            continue
+
+        raw_rows.append({
+            "y1": y1,
+            "y2": y2,
+            "mid": (y1 + y2) / 2.0,
+            "code": joined_code,
+            "name": joined_name,
+        })
+
+    # Match each hours band in h_hrs to an hours value; if missing, run targeted uncontrasted crop OCR
+    hrs_bands = []
+    for j in range(len(h_hrs) - 1):
+        hy1, hy2 = h_hrs[j], h_hrs[j + 1]
+        if hy2 - hy1 < 12:
+            continue
+        # Skip TOTAL band if all matched boxes are near TOTAL text
+        matched_rows = [r for r in raw_rows if hy1 - 4 <= r["mid"] <= hy2 + 4]
+        if not matched_rows:
+            continue
+
+        b_hrs = [b for b in hrs_boxes if hy1 - 4 <= b[1] <= hy2 + 4]
+        hrs_val = None
+        if len(b_hrs) == 1:
+            hrs_val = _parse_hours_token(b_hrs[0][2])
+        elif len(b_hrs) > 1:
+            # Multiple numbers detected inside one h_hrs band -> assign each row to its nearest hours box!
+            valid_hbs = [(hb[1], _parse_hours_token(hb[2])) for hb in sorted(b_hrs, key=lambda x: x[1])]
+            valid_hbs = [(y, v) for y, v in valid_hbs if v and v != 30]
+            if valid_hbs:
+                sub_groups = {idx: [] for idx in range(len(valid_hbs))}
+                for mr in matched_rows:
+                    best_idx = min(range(len(valid_hbs)), key=lambda idx: abs(mr["mid"] - valid_hbs[idx][0]))
+                    sub_groups[best_idx].append(mr)
+                for idx, (_, v) in enumerate(valid_hbs):
+                    if sub_groups[idx]:
+                        hrs_bands.append({"hours": v, "rows": sub_groups[idx]})
+                continue
+
+        if hrs_val is None and b_hrs == []:
+            # Retry 1: Full-row crop with scale=3, pad=30 (gives Vision full text baseline)
+            row_crop = im.crop((0, max(0, hy1 - 2), W, min(H, hy2 + 2)))
+            for sc, pd in [(3, 30), (2, 20)]:
+                rc_boxes = _run_vision_ocr_boxes(row_crop, scale=sc, pad=pd)
+                for cx_r, _, ctxt in rc_boxes:
+                    if cx_r >= c2 - 5:
+                        v = _parse_hours_token(ctxt)
+                        if v and v != 30:
+                            hrs_val = v
+                            break
+                if hrs_val:
+                    break
+
+        if hrs_val and hrs_val > 0 and hrs_val != 30:
+            hrs_bands.append({"hours": hrs_val, "rows": matched_rows})
+        elif hrs_val is None:
+            # Check if the hours cell has significant non-dash ink (missed tiny digit like '1')
+            cell_arr = np.array(im.crop((min(W - 1, c2 + 4), min(H - 1, hy1 + 4), max(c2 + 5, c3 - 4), max(hy1 + 5, hy2 - 4))).convert("L")) if HAS_PIL else None
+            has_ink = False
+            if cell_arr is not None and cell_arr.size > 0:
+                dark_pixels = int((cell_arr < 140).sum())
+                # Small dash '-' is wide & very short; digits span > 3px height
+                ys_dark = np.where(cell_arr < 140)[0]
+                span_h = int(ys_dark.max() - ys_dark.min()) if ys_dark.size > 0 else 0
+                if dark_pixels >= 8 and span_h >= 4:
+                    has_ink = True
+            if has_ink:
+                hrs_bands.append({"hours": None, "rows": matched_rows})
+
+    # Residual inference: if exactly 1 ink-bearing band missed OCR and sum of known bands < 30
+    missing_indices = [idx for idx, b in enumerate(hrs_bands) if b["hours"] is None]
+    if len(missing_indices) == 1:
+        known_sum = sum(b["hours"] for b in hrs_bands if b["hours"] is not None)
+        if 20 <= known_sum < 30:
+            hrs_bands[missing_indices[0]]["hours"] = 30 - known_sum
+    hrs_bands = [b for b in hrs_bands if b["hours"] and b["hours"] > 0]
+
+    # Convert into clean groups
+    groups = []
+    auto_seq = 1
+    for band in hrs_bands:
+        rows = band["rows"]
+        # Special case: rows without a code listed sequentially (e.g. R Programming Lab / Shell Scripting Lab / MS-Excel Lab)
+        # Merge or keep as choice options cleanly
+        opts = []
+        # Detect if multiple lines without codes are alternatives vs single multi-line title
+        for r in rows:
+            code = r["code"]
+            name = r["name"]
+            if not name:
+                continue
+            if not code:
+                code = _make_auto_subject_code(department, resolved_year, name, auto_seq)
+                auto_seq += 1
+            stype = _infer_subject_type(code, name)
+            sdept = infer_subject_department(code, name, department)
+            opts.append({
+                "code": code,
+                "name": name,
+                "type": stype,
+                "department": sdept,
+            })
+        if opts:
+            groups.append({
+                "hours": band["hours"],
+                "options": opts,
+            })
+
+    return {
+        "year_label": resolved_year,
+        "groups": groups,
+        "engine": "macos-vision-opencv",
+    }
+
+
+def _clean_staff_name(raw_name: str) -> Tuple[str, Optional[int]]:
+    """
+    Extracts clean staff display name and optional workload hours from formats like:
+    'Dr.V.UPENDRAN( 5 T+ 6 P=11)' -> ('Dr. V. Upendran', 11)
+    """
+    s = str(raw_name or "").strip()
+    hours = None
+    m = re.search(r"\([^)]*=\s*(\d+)\s*\)", s)
+    if m:
+        hours = int(m.group(1))
+    s = re.sub(r"\([^)]*\)", "", s).strip()
+    # Normalize spacing after titles/dots like Dr.V.UPENDRAN -> Dr. V. Upendran
+    s = re.sub(r"\s+", " ", s)
+    s = re.sub(r"\.(?=[A-Za-z])", ". ", s)
+    s = re.sub(r"\s+", " ", s).strip()
+    # Title-case words nicely while keeping initial letters uppercase
+    words = []
+    for w in s.split(" "):
+        if re.match(r"^(dr|mr|mrs|ms)\.?$", w, flags=re.IGNORECASE):
+            prefix = w.rstrip(".")
+            words.append(prefix.capitalize() + ".")
+        elif len(w) <= 2 and "." in w:
+            words.append(w.upper())
+        elif w.isupper() and len(w) > 2:
+            words.append(w.title())
+        else:
+            words.append(w)
+    return " ".join(words), hours
+
+
+def _staff_match_key(name: str) -> str:
+    """Fuzzy normalized key for matching staff across sheets (ignores title Dr/Mr/Ms and punctuation)."""
+    s = re.sub(r"\([^)]*\)", "", str(name or ""))
+    s = re.sub(r"\b(dr|mr|mrs|ms|prof)\.?\b", "", s, flags=re.IGNORECASE)
+    return re.sub(r"[^a-z0-9]", "", s.lower())
+
+
+def _canonical_class_name(raw_name: str) -> str:
+    """Normalizes varied Excel class spellings into consistent display names."""
+    s = re.sub(r"\s+", " ", str(raw_name or "").strip())
+    up = s.upper().replace(".", " ")
+    up = re.sub(r"\s+", " ", up).strip()
+
+    # Check common aliases
+    comp = re.sub(r"[^A-Z0-9]", "", up)
+    if comp in ("IBSCMB", "IBSCMICROBIO"):
+        return "I B.Sc (MICRO BIO)"
+    if comp in ("IIBCOMCA",):
+        return "II B.COM CA"
+    if comp in ("IBSCAIML",):
+        return "I B.Sc AI&ML"
+    if comp in ("IMSCCS",):
+        return "I M.Sc CS"
+    if comp in ("IIMSCCS",):
+        return "II M.Sc CS"
+    m_cs = re.match(r"^(I|II|III)(?:BSC)?CS([ABC])$", comp)
+    if m_cs:
+        yr, sec = m_cs.groups()
+        return f"{yr} B.Sc CS {sec}"
+    return s
+
+
+def _class_match_key(name: str) -> str:
+    return re.sub(r"[^a-z0-9]", "", _canonical_class_name(name).lower())
+
+
+def _infer_class_level_and_sem(class_name: str) -> Tuple[str, int]:
+    """Returns ('UG'|'PG', odd_base_semester 1|3|5) for a class name."""
+    up = class_name.upper()
+    is_pg = any(k in up for k in ["M.SC", "MSC", "PG", "MCA", "MBA", "M.COM", "MCOM", "MA "])
+    level = "PG" if is_pg else "UG"
+    if re.search(r"\bIII\b|^3\b", up):
+        sem = 5
+    elif re.search(r"\bII\b|^2\b", up):
+        sem = 3
+    else:
+        sem = 1
+    if level == "PG" and sem > 3:
+        sem = 3
+    return level, sem
+
+
+def _read_workbook_sheets(file_bytes: bytes, filename: str) -> Dict[str, List[List[Any]]]:
+    """Reads all sheets from either .xls (xlrd) or .xlsx (openpyxl) into raw row lists."""
+    fn_lower = (filename or "").lower()
+    sheets: Dict[str, List[List[Any]]] = {}
+    if fn_lower.endswith(".xls"):
+        import xlrd
+        wb = xlrd.open_workbook(file_contents=file_bytes)
+        for sname in wb.sheet_names():
+            ws = wb.sheet_by_name(sname)
+            rows = []
+            for r in range(ws.nrows):
+                rows.append([ws.cell_value(r, c) for c in range(ws.ncols)])
+            sheets[sname] = rows
+    else:
+        import openpyxl
+        wb = openpyxl.load_workbook(io.BytesIO(file_bytes), data_only=True)
+        for sname in wb.sheetnames:
+            ws = wb[sname]
+            rows = []
+            for r in range(1, ws.max_row + 1):
+                rows.append([ws.cell(row=r, column=c).value for c in range(1, ws.max_column + 1)])
+            sheets[sname] = rows
+    return sheets
+
+
+def parse_workload_excel(file_bytes: bytes, filename: str, department_name: str = "Computer Science", term: str = "even") -> Dict[str, Any]:
+    """
+    Parses a department Workload Excel workbook (.xls or .xlsx) containing
+    Staff Workload, Class Workload / Strength, and Subject Allocation sheets.
+    """
+    sheets = _read_workbook_sheets(file_bytes, filename)
+    staff_totals: Dict[str, Tuple[str, int]] = {}  # match_key -> (display_name, max_hours)
+    staff_order: List[str] = []
+    class_list: Dict[str, str] = {}  # class_key -> canonical_name
+    class_incharges: Dict[str, str] = {}  # class_key -> staff_match_key
+    class_workload_hours: Dict[str, float] = {}  # class_key -> dept hours
+    allocations: List[Dict[str, Any]] = []
+
+    # 1. Inspect Staff Workload sheet (if present) for exact staff display names & totals
+    for sname, rows in sheets.items():
+        if "staff" in sname.lower() and "allocation" not in sname.lower():
+            hdr_idx = None
+            col_name = col_tot = None
+            for idx, r in enumerate(rows):
+                cells = [str(c or "").strip().lower() for c in r]
+                if any("name" == c or "name of" in c for c in cells) and any("total" in c for c in cells):
+                    hdr_idx = idx
+                    for ci, c in enumerate(cells):
+                        if "name" in c and col_name is None:
+                            col_name = ci
+                        if "total" in c:
+                            col_tot = ci
+                    break
+            if hdr_idx is not None and col_name is not None:
+                for r in rows[hdr_idx + 1:]:
+                    raw_n = str(r[col_name] or "").strip() if col_name < len(r) else ""
+                    if not raw_n or raw_n.lower() in ("total", "hod", "dean", "principal"):
+                        continue
+                    if "hod" in raw_n.lower() and "dean" in raw_n.lower():
+                        continue
+                    tot_val = r[col_tot] if (col_tot is not None and col_tot < len(r)) else None
+                    try:
+                        max_h = int(round(float(tot_val)))
+                    except (ValueError, TypeError):
+                        max_h = None
+                    disp_name, embedded_h = _clean_staff_name(raw_n)
+                    key = _staff_match_key(disp_name)
+                    if key:
+                        final_h = max_h or embedded_h or 20
+                        staff_totals[key] = (disp_name, final_h)
+                        if key not in staff_order:
+                            staff_order.append(key)
+
+    # 2. Inspect Class Workload / Strength sheets for canonical class names & dept load
+    for sname, rows in sheets.items():
+        s_low = sname.lower()
+        if "class" in s_low or "strength" in s_low:
+            hdr_idx = None
+            col_cls = col_tot = None
+            for idx, r in enumerate(rows):
+                cells = [str(c or "").strip().lower() for c in r]
+                if "class" in cells:
+                    hdr_idx = idx
+                    for ci, c in enumerate(cells):
+                        if c == "class":
+                            col_cls = ci
+                        if c == "total":
+                            col_tot = ci
+                    break
+            if hdr_idx is not None and col_cls is not None:
+                for r in rows[hdr_idx + 1:]:
+                    raw_c = str(r[col_cls] or "").strip() if col_cls < len(r) else ""
+                    if not raw_c or raw_c.lower() in ("total", ""):
+                        continue
+                    canon = _canonical_class_name(raw_c)
+                    ckey = _class_match_key(canon)
+                    if ckey not in class_list:
+                        class_list[ckey] = canon
+                    if col_tot is not None and col_tot < len(r):
+                        try:
+                            class_workload_hours[ckey] = float(r[col_tot])
+                        except (ValueError, TypeError):
+                            pass
+
+    # 3. Inspect Subject Allocation sheet (primary mapping of staff -> incharge, class, subject, hrs)
+    alloc_sheet = None
+    for sname, rows in sheets.items():
+        for idx, r in enumerate(rows[:10]):
+            cells = [str(c or "").strip().lower() for c in r]
+            if any("faculty" in c for c in cells) and any("subject" in c for c in cells) and any("class" == c for c in cells):
+                alloc_sheet = (sname, rows, idx, cells)
+                break
+        if alloc_sheet:
+            break
+
+    if alloc_sheet:
+        _, rows, hdr_idx, hdr_cells = alloc_sheet
+        col_fac = next((i for i, c in enumerate(hdr_cells) if "faculty" in c or "staff" in c), 1)
+        col_inc = next((i for i, c in enumerate(hdr_cells) if "incharge" in c), 2)
+        col_cls = next((i for i, c in enumerate(hdr_cells) if c == "class"), 3)
+        col_sub = next((i for i, c in enumerate(hdr_cells) if "subject" in c), 4)
+        col_hrs = next((i for i, c in enumerate(hdr_cells) if "hr" in c), 5)
+
+        curr_staff_key = None
+        for r in rows[hdr_idx + 1:]:
+            raw_fac = str(r[col_fac] or "").strip() if col_fac < len(r) else ""
+            raw_inc = str(r[col_inc] or "").strip() if col_inc < len(r) else ""
+            raw_cls = str(r[col_cls] or "").strip() if col_cls < len(r) else ""
+            raw_sub = str(r[col_sub] or "").strip() if col_sub < len(r) else ""
+            raw_hrs = r[col_hrs] if col_hrs < len(r) else None
+
+            if raw_fac:
+                disp_name, emb_h = _clean_staff_name(raw_fac)
+                key = _staff_match_key(disp_name)
+                if key:
+                    curr_staff_key = key
+                    if key not in staff_totals:
+                        staff_totals[key] = (disp_name, emb_h or 20)
+                    elif emb_h and staff_totals[key][1] == 20:
+                        staff_totals[key] = (staff_totals[key][0], emb_h)
+                    if key not in staff_order:
+                        staff_order.append(key)
+
+            if raw_inc and curr_staff_key:
+                inc_canon = _canonical_class_name(raw_inc)
+                inc_key = _class_match_key(inc_canon)
+                class_list.setdefault(inc_key, inc_canon)
+                class_incharges[inc_key] = curr_staff_key
+
+            if not raw_cls or raw_cls.lower() == "total" or not raw_sub:
+                continue
+
+            try:
+                hrs_val = int(round(float(raw_hrs)))
+            except (ValueError, TypeError):
+                continue
+            if hrs_val <= 0:
+                continue
+
+            cls_canon = _canonical_class_name(raw_cls)
+            cls_key = _class_match_key(cls_canon)
+            class_list.setdefault(cls_key, cls_canon)
+
+            if curr_staff_key:
+                allocations.append({
+                    "staff_key": curr_staff_key,
+                    "staff_name": staff_totals[curr_staff_key][0],
+                    "class_key": cls_key,
+                    "class_name": class_list[cls_key],
+                    "subject_raw": raw_sub.strip(),
+                    "hours": hrs_val,
+                })
+
+    # Recompute staff max_hours from sum of allocations if needed
+    alloc_sums: Dict[str, int] = {}
+    for a in allocations:
+        alloc_sums[a["staff_key"]] = alloc_sums.get(a["staff_key"], 0) + a["hours"]
+    for sk in staff_order:
+        disp, max_h = staff_totals[sk]
+        if sk in alloc_sums and alloc_sums[sk] > max_h:
+            staff_totals[sk] = (disp, alloc_sums[sk])
+
+    staffs_parsed = []
+    for idx, sk in enumerate(staff_order, start=1):
+        disp, max_h = staff_totals[sk]
+        inc_cls = next((class_list[ck] for ck, v in class_incharges.items() if v == sk), "")
+        staffs_parsed.append({
+            "key": sk,
+            "seq": idx,
+            "name": disp,
+            "department": department_name,
+            "max_hours": max_h,
+            "incharge_class": inc_cls,
+        })
+
+    classes_parsed = []
+    for ckey, cname in class_list.items():
+        level, sem = _infer_class_level_and_sem(cname)
+        inc_sk = class_incharges.get(ckey)
+        # Heuristic: a class without incharge here AND <= 6h of dept hours and not named after dept is external
+        dept_h = sum(a["hours"] for a in allocations if a["class_key"] == ckey)
+        c_low = cname.lower()
+        dept_words = [w for w in re.split(r"[^a-z]+", department_name.lower()) if len(w) >= 3 and w not in ("and", "science", "arts")]
+        looks_dept = bool(re.search(r"\b(cs|ai|ai&ml|aiml)\b", c_low)) or any(re.search(rf"\b{re.escape(w)}\b", c_low) for w in dept_words)
+        is_external = (not inc_sk) and (dept_h > 0 and dept_h <= 6) and (not looks_dept)
+        classes_parsed.append({
+            "key": ckey,
+            "name": cname,
+            "department": department_name,
+            "level": level,
+            "semester": sem,
+            "incharge_key": inc_sk,
+            "is_external": is_external,
+        })
+
+    return {
+        "department": department_name,
+        "term": term,
+        "staffs": staffs_parsed,
+        "classes": classes_parsed,
+        "allocations": allocations,
+    }
+
+
+def _subject_match_score(excel_sub: str, opt_name: str, opt_code: str) -> float:
+    """Computes match confidence [0..1] between an Excel subject name and a curriculum photo subject."""
+    e = re.sub(r"\s+", " ", excel_sub.lower().replace("&", " and ").strip())
+    o = re.sub(r"\s+", " ", opt_name.lower().replace("&", " and ").strip())
+    e_clean = re.sub(r"[^a-z0-9 ]", "", e)
+    o_clean = re.sub(r"[^a-z0-9 ]", "", o)
+
+    if e_clean == o_clean:
+        return 1.0
+    # Common known college abbreviations
+    if e_clean == "sd lab" and any(k in o_clean for k in ["r programming lab", "shell scripting lab", "ms excel lab", "sd lab"]):
+        return 0.96
+    if e_clean == "project" and "project" in o_clean:
+        return 0.95
+    if e_clean == "java programming" and o_clean == "programming in java":
+        return 0.97
+    if e_clean == "java programming lab" and o_clean == "programming in java lab":
+        return 0.97
+    if "database using java" in e_clean and "database using java" in o_clean:
+        return 0.98
+    if "php" in e_clean and "mysql" not in e_clean and "php framework" in o_clean:
+        return 0.95
+    if e_clean in o_clean or o_clean in e_clean:
+        # Careful: Lab vs non-Lab mismatch check
+        if ("lab" in e_clean) != ("lab" in o_clean):
+            return 0.3
+        return 0.90
+
+    # Token Jaccard similarity + difflib fuzzy match (with strict Lab equivalence)
+    if ("lab" in e_clean) != ("lab" in o_clean):
+        return 0.0
+    e_toks = set(e_clean.split()) - {"in", "for", "and", "of", "the"}
+    o_toks = set(o_clean.split()) - {"in", "for", "and", "of", "the"}
+    if not e_toks or not o_toks:
+        return 0.0
+    inter = len(e_toks & o_toks)
+    union = len(e_toks | o_toks)
+    jacc = inter / float(union)
+    seq_ratio = difflib.SequenceMatcher(None, e_clean, o_clean).ratio()
+    # Only allow SequenceMatcher to boost if there's token overlap OR very high string similarity (handles typos like Prograaming)
+    if inter >= 1 or seq_ratio >= 0.72:
+        return max(jacc, seq_ratio)
+    return jacc
+
+
+def _generate_unique_staff_id(department: str, seq: int, existing_ids: set) -> str:
+    prefix = re.sub(r"[^A-Z0-9]", "", department.upper())
+    if prefix in ("COMPUTERSCIENCE", "COMPUTERSCIENCEAIML", "CS"):
+        # Clean short numeric or CS prefix that doesn't collide
+        cand = str(seq)
+        if cand not in existing_ids:
+            return cand
+    base = f"{prefix[:6] or 'ST'}_{seq}"
+    cand = base
+    c = 1
+    while cand in existing_ids:
+        cand = f"{base}_{c}"
+        c += 1
+    return cand
+
+
+def _format_title_case(raw_name: str) -> str:
+    t = re.sub(r"\s+", " ", str(raw_name or "")).strip().title()
+    t = re.sub(r"\bAi\b", "AI", t)
+    t = re.sub(r"\bPhp\b", "PHP", t)
+    t = re.sub(r"\bIot\b", "IoT", t)
+    return t
+
+
+def build_import_preview(
+    existing_data: Dict[str, Any],
+    department_name: str,
+    term: str,
+    excel_parsed: Dict[str, Any],
+    curriculum_docs: List[Dict[str, Any]],
+    mode: str = "replace_dept",
+) -> Dict[str, Any]:
+    """
+    Combines parsed Workload Excel + Curriculum Photos into an importable preview dataset.
+    mode:
+      - 'replace_dept': Removes previous data strictly belonging to `department_name` and replaces it cleanly, keeping other departments.
+      - 'merge': Keeps everything existing and merges/updates staff, subjects, classes.
+      - 'replace_all': Fresh setup starting with only this imported data.
+    """
+    base = copy.deepcopy(existing_data or {})
+    if mode == "replace_all":
+        base = {"departments": [], "staffs": [], "subjects": [], "classes": [], "fixed_slots": [], "timetable": None, "timetable_odd": None, "timetable_even": None}
+    elif mode == "replace_dept":
+        dept_low = department_name.strip().lower()
+        base["staffs"] = [s for s in base.get("staffs", []) if (s.get("department") or "").strip().lower() != dept_low]
+        base["subjects"] = [s for s in base.get("subjects", []) if (s.get("department") or "").strip().lower() != dept_low]
+        kept_classes = []
+        removed_class_names = set()
+        for cl in base.get("classes", []):
+            if (cl.get("department") or "").strip().lower() == dept_low:
+                removed_class_names.add(cl.get("name"))
+            else:
+                kept_classes.append(cl)
+        base["classes"] = kept_classes
+        # Clean fixed slots referencing removed classes or removed CS subjects
+        valid_sub_codes = {s["code"] for s in base["subjects"]}
+        base["fixed_slots"] = [
+            fs for fs in base.get("fixed_slots", [])
+            if fs.get("class_name") not in removed_class_names
+            and (not fs.get("subject_code") or fs.get("subject_code") in valid_sub_codes)
+        ]
+
+    warnings: List[str] = []
+
+    # 1. Index curriculum groups by (level, base_sem) -> groups
+    # Note: 'UG 1st year even' -> ('UG', 1), 'UG 2nd year even' -> ('UG', 3), 'UG 3rd year even' -> ('UG', 5)
+    curr_by_yr: Dict[Tuple[str, int], List[Dict[str, Any]]] = {}
+    subjects_by_code: Dict[str, Dict[str, Any]] = {s["code"]: dict(s) for s in base.get("subjects", [])}
+
+    for doc in curriculum_docs:
+        yl = doc.get("year_label", f"UG 1st year {term}")
+        lvl = "PG" if "PG" in yl.upper() else "UG"
+        yr_num = 3 if "3rd" in yl.lower() else (2 if "2nd" in yl.lower() else 1)
+        base_sem = (yr_num - 1) * 2 + 1  # 1, 3, 5
+        curr_by_yr[(lvl, base_sem)] = doc.get("groups", [])
+
+        # Register ALL extracted subjects in master subjects registry
+        for grp in doc.get("groups", []):
+            for opt in grp.get("options", []):
+                code = opt["code"]
+                sub_obj = {
+                    "code": code,
+                    "name": opt["name"],
+                    "department": opt.get("department") or infer_subject_department(code, opt["name"], department_name),
+                    "type": opt.get("type") or _infer_subject_type(code, opt["name"]),
+                    "semester": yl,
+                }
+                subjects_by_code[code] = sub_obj
+
+    # 2. Build/merge staff IDs
+    existing_ids = {str(s["id"]) for s in base.get("staffs", [])}
+    staff_key_to_id: Dict[str, str] = {}
+    new_staffs_by_id: Dict[str, Dict[str, Any]] = {str(s["id"]): dict(s) for s in base.get("staffs", [])}
+
+    for st in excel_parsed.get("staffs", []):
+        sk = st["key"]
+        # Check if already exists in base (for merge mode)
+        matched_id = None
+        for sid, ex in new_staffs_by_id.items():
+            if _staff_match_key(ex.get("name", "")) == sk and (ex.get("department") or "").lower() == department_name.lower():
+                matched_id = sid
+                break
+        if matched_id is None:
+            matched_id = _generate_unique_staff_id(department_name, st["seq"], existing_ids)
+            existing_ids.add(matched_id)
+        staff_key_to_id[sk] = matched_id
+        ex_subjs = list(new_staffs_by_id.get(matched_id, {}).get("subjects", []))
+        new_staffs_by_id[matched_id] = {
+            "id": matched_id,
+            "name": st["name"],
+            "department": department_name,
+            "max_hours": st["max_hours"],
+            "subjects": ex_subjs,
+        }
+
+    # 3. Match Excel allocations to subjects and build class syllabi
+    term_key = "even_syllabus" if term == "even" else "syllabus"
+    other_term_key = "syllabus" if term == "even" else "even_syllabus"
+    classes_by_name: Dict[str, Dict[str, Any]] = {cl["name"]: dict(cl) for cl in base.get("classes", [])}
+
+    for cl_meta in excel_parsed.get("classes", []):
+        cname = cl_meta["name"]
+        lvl = cl_meta["level"]
+        base_sem = cl_meta["semester"]
+        is_ext = cl_meta["is_external"]
+        inc_key = cl_meta.get("incharge_key")
+        inc_id = staff_key_to_id.get(inc_key, "") if inc_key else ""
+
+        # Check if class already exists via match key (e.g. external '1st MB' vs 'I B.Sc (MICRO BIO)')
+        existing_cl = None
+        for ec_name, ec_obj in classes_by_name.items():
+            if _class_match_key(ec_name) == cl_meta["key"]:
+                existing_cl = ec_obj
+                cname = ec_name
+                break
+
+        cls_allocs = [a for a in excel_parsed.get("allocations", []) if a["class_key"] == cl_meta["key"]]
+        groups = [] if is_ext else curr_by_yr.get((lvl, base_sem), [])
+
+        if is_ext:
+            # External department class (e.g., II B.COM CA, I B.Sc (MICRO BIO)): keep/update only CS allocated hours
+            if existing_cl:
+                cl_obj = copy.deepcopy(existing_cl)
+            else:
+                ext_dept = "Bcom" if "B.COM" in cname.upper() or "BCOM" in cname.upper() else (
+                    "Microbiology" if "MICRO" in cname.upper() else "External"
+                )
+                cl_obj = {
+                    "name": cname,
+                    "department": ext_dept,
+                    "level": lvl,
+                    "semester": base_sem,
+                    "incharge": "",
+                    "syllabus": [],
+                    "even_syllabus": [],
+                }
+            syl = list(cl_obj.get(term_key, []))
+            for a in cls_allocs:
+                sid = staff_key_to_id[a["staff_key"]]
+                # Check if a matching subject already exists in subjects_by_code or syl
+                matched_code = None
+                for sc, sobj in subjects_by_code.items():
+                    if sobj.get("department") == cl_obj["department"] and _subject_match_score(a["subject_raw"], sobj.get("name", ""), sc) >= 0.7:
+                        matched_code = sc
+                        break
+                if not matched_code:
+                    # Clean auto code for external service course
+                    ext_prefix = re.sub(r"[^A-Z0-9]", "", cl_obj["department"].upper())[:5] or "EXT"
+                    matched_code = f"{ext_prefix}_{len(subjects_by_code) + 1}"
+                    sem_str = f"{lvl} {'1st' if base_sem == 1 else ('2nd' if base_sem == 3 else '3rd')} year {term}"
+                    subjects_by_code[matched_code] = {
+                        "code": matched_code,
+                        "name": _format_title_case(a["subject_raw"]),
+                        "department": department_name,
+                        "type": _infer_subject_type(matched_code, a["subject_raw"]),
+                        "semester": sem_str,
+                    }
+                if matched_code not in new_staffs_by_id[sid]["subjects"]:
+                    new_staffs_by_id[sid]["subjects"].append(matched_code)
+                # Remove old unassigned duplicate of same code, append staff row
+                syl = [x for x in syl if not (x["subject_code"] == matched_code and not x.get("staff_id"))]
+                if not any(x["subject_code"] == matched_code and str(x.get("staff_id")) == sid for x in syl):
+                    syl.append({"subject_code": matched_code, "hours": a["hours"], "staff_id": sid, "curriculum_hours": a["hours"]})
+            cl_obj[term_key] = syl
+            classes_by_name[cname] = cl_obj
+            continue
+
+        # Primary department class: map Excel allocations to curriculum groups
+        used_groups = {}  # group_idx -> list of (option_idx, alloc)
+        unmatched_allocs = []
+
+        for a in cls_allocs:
+            best_score = 0.0
+            best_loc = None
+            for gi, grp in enumerate(groups):
+                for oi, opt in enumerate(grp.get("options", [])):
+                    score = _subject_match_score(a["subject_raw"], opt["name"], opt["code"])
+                    if score > best_score:
+                        best_score = score
+                        best_loc = (gi, oi)
+            if best_loc and best_score >= 0.45:
+                used_groups.setdefault(best_loc[0], []).append((best_loc[1], a))
+            else:
+                unmatched_allocs.append(a)
+
+        new_syllabus = []
+        # Walk curriculum groups in order so every class gets complete 30h structure
+        for gi, grp in enumerate(groups):
+            curr_hrs = grp["hours"]
+            if gi in used_groups:
+                entries = used_groups[gi]
+                # Group by chosen option (normally 1 option per group; preserve split-staff rows!)
+                for oi, a in entries:
+                    chosen_opt = grp["options"][oi]
+                    code = chosen_opt["code"]
+                    sid = staff_key_to_id[a["staff_key"]]
+                    # Subject is explicitly taught by this department's faculty -> assign primary department
+                    if code in subjects_by_code:
+                        subjects_by_code[code]["department"] = department_name
+                    if code not in new_staffs_by_id[sid]["subjects"]:
+                        new_staffs_by_id[sid]["subjects"].append(code)
+                    new_syllabus.append({
+                        "subject_code": code,
+                        "hours": a["hours"],
+                        "staff_id": sid,
+                        "curriculum_hours": curr_hrs,
+                    })
+                alloc_sum = sum(a["hours"] for _, a in entries)
+                if alloc_sum != curr_hrs:
+                    opt_name = grp["options"][entries[0][0]]["name"]
+                    warnings.append(f"{cname}: '{opt_name}' has {alloc_sum}h in Excel vs {curr_hrs}h in syllabus photo.")
+            else:
+                # Group not in department Excel -> non-dept / pending subject (pick default option, e.g. first or Computer Org)
+                chosen_opt = grp["options"][0]
+                # Prefer Tamil over Sanskrit or Soft Skills over Ethical Hacking or Computer Org over Parallel Processing if multiple
+                for opt in grp["options"]:
+                    nl = opt["name"].lower()
+                    if any(k in nl for k in ["soft skill", "computer organization", "energy economy"]):
+                        chosen_opt = opt
+                        break
+                code = chosen_opt["code"]
+                # If this course had defaulted to primary department even though Excel didn't assign it,
+                # it is taught by an external department (e.g. Cloud Computing by BCA, Computer Org by Physics).
+                sub_entry = subjects_by_code.get(code)
+                if sub_entry and (sub_entry.get("department") or "").lower() == department_name.lower():
+                    # Check if any OTHER class already assigned this exact code to primary dept staff
+                    used_by_dept = any(code in st.get("subjects", []) for st in new_staffs_by_id.values())
+                    if not used_by_dept:
+                        sub_entry["department"] = "External"
+                new_syllabus.append({
+                    "subject_code": code,
+                    "hours": curr_hrs,
+                    "staff_id": None,
+                    "curriculum_hours": curr_hrs,
+                    "pending_external": True,
+                })
+
+        # Add any unmatched Excel rows safely
+        for a in unmatched_allocs:
+            sid = staff_key_to_id[a["staff_key"]]
+            auto_code = _make_auto_subject_code(department_name, f"{lvl} {base_sem}", a["subject_raw"], len(subjects_by_code) + 1)
+            yl_str = f"{lvl} {'1st' if base_sem == 1 else ('2nd' if base_sem == 3 else '3rd')} year {term}"
+            subjects_by_code[auto_code] = {
+                "code": auto_code,
+                "name": a["subject_raw"].title(),
+                "department": department_name,
+                "type": _infer_subject_type(auto_code, a["subject_raw"]),
+                "semester": yl_str,
+            }
+            if auto_code not in new_staffs_by_id[sid]["subjects"]:
+                new_staffs_by_id[sid]["subjects"].append(auto_code)
+            new_syllabus.append({
+                "subject_code": auto_code,
+                "hours": a["hours"],
+                "staff_id": sid,
+                "curriculum_hours": a["hours"],
+            })
+            warnings.append(f"{cname}: Unmatched Excel subject '{a['subject_raw']}' added as '{auto_code}'.")
+
+        # Auto-balance if total > 30 due to Excel vs photo difference (trim only unassigned non-dept Theory subject)
+        tot_h = sum(it["hours"] for it in new_syllabus)
+        if tot_h > 30:
+            excess = tot_h - 30
+            # Find unassigned Theory items sorted by highest hours first
+            unassigned_theory = sorted(
+                [it for it in new_syllabus if not it.get("staff_id") and subjects_by_code.get(it["subject_code"], {}).get("type") == "Theory"],
+                key=lambda x: -x["hours"],
+            )
+            for it in unassigned_theory:
+                if excess <= 0:
+                    break
+                take = min(excess, it["hours"] - 1)
+                if take > 0:
+                    it["hours"] -= take
+                    excess -= take
+            warnings.append(f"{cname}: Total was {tot_h}h (due to Excel vs photo difference). Auto-adjusted unassigned non-dept hours to keep total at 30/30h.")
+
+        cl_obj = copy.deepcopy(existing_cl) if existing_cl else {
+            "name": cname,
+            "department": department_name,
+            "level": lvl,
+            "semester": base_sem,
+            "incharge": inc_id,
+            "syllabus": [],
+            "even_syllabus": [],
+        }
+        cl_obj["department"] = department_name
+        if inc_id:
+            cl_obj["incharge"] = inc_id
+        cl_obj[term_key] = new_syllabus
+        classes_by_name[cname] = cl_obj
+
+    # 4. Collect all departments referenced
+    depts = list(base.get("departments", []))
+    for candidate_dept in (
+        [department_name]
+        + [s.get("department") for s in subjects_by_code.values()]
+        + [c.get("department") for c in classes_by_name.values()]
+    ):
+        if candidate_dept and candidate_dept not in depts:
+            depts.append(candidate_dept)
+
+    merged_data = {
+        "departments": depts,
+        "staffs": list(new_staffs_by_id.values()),
+        "subjects": list(subjects_by_code.values()),
+        "classes": list(classes_by_name.values()),
+        "fixed_slots": base.get("fixed_slots", []),
+        "timetable": None,
+        "timetable_odd": None,
+        "timetable_even": None,
+    }
+
+    return {
+        "status": "SUCCESS",
+        "warnings": warnings,
+        "summary": {
+            "department": department_name,
+            "term": term,
+            "staffs_added": len(excel_parsed.get("staffs", [])),
+            "subjects_count": sum(len(g.get("options", [])) for d in curriculum_docs for g in d.get("groups", [])),
+            "classes_built": len(excel_parsed.get("classes", [])),
+        },
+        "curriculum_docs": curriculum_docs,
+        "data": merged_data,
+    }

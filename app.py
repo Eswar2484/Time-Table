@@ -3,6 +3,7 @@ import json
 from flask import Flask, jsonify, request, render_template, send_file, send_from_directory, session, redirect
 import solver
 import exporter
+import smart_importer
 
 app = Flask(__name__, static_folder='static')
 app.secret_key = os.environ.get('SECRET_KEY', 'eswar_timetable_owner_sec_2026_super_key')
@@ -179,7 +180,11 @@ def save_data(data):
 
 @app.route('/')
 def index():
-    return render_template('index.html')
+    try:
+        ver = str(int(os.path.getmtime(DATA_PATH) * 1000)) if os.path.exists(DATA_PATH) else "0"
+    except Exception:
+        ver = "0"
+    return render_template('index.html', server_data_version=ver)
 
 @app.route('/api/data', methods=['GET', 'POST'])
 def api_data():
@@ -679,6 +684,108 @@ def api_import_upload():
         
     except Exception as e:
         return jsonify({"status": "ERROR", "message": f"Server error parsing file: {str(e)}"}), 500
+
+@app.route('/api/smart_import/parse', methods=['POST'])
+def api_smart_import_parse():
+    """Parses uploaded department Workload Excel (.xls/.xlsx) + Curriculum Photos into an editable preview."""
+    try:
+        department = (request.form.get('department') or '').strip()
+        if not department:
+            return jsonify({"status": "ERROR", "message": "Please enter a Department Name."}), 400
+        term = (request.form.get('term') or 'even').strip().lower()
+        if term not in ('odd', 'even'):
+            term = 'even'
+        mode = (request.form.get('mode') or 'replace_dept').strip()
+        gemini_api_key = (request.form.get('gemini_api_key') or '').strip() or None
+
+        excel_file = request.files.get('excel_file')
+        if not excel_file or not excel_file.filename:
+            return jsonify({"status": "ERROR", "message": "Please upload the Department Workload Excel file (.xls or .xlsx)."}), 400
+
+        excel_bytes = excel_file.read()
+        excel_parsed = smart_importer.parse_workload_excel(
+            excel_bytes, excel_file.filename, department_name=department, term=term
+        )
+
+        # Parse curriculum images (explicit year keys + optional bulk photos)
+        year_field_map = {
+            'photo_ug_1': f'UG 1st year {term}',
+            'photo_ug_2': f'UG 2nd year {term}',
+            'photo_ug_3': f'UG 3rd year {term}',
+            'photo_pg_1': f'PG 1st year {term}',
+            'photo_pg_2': f'PG 2nd year {term}',
+        }
+        curriculum_docs = []
+        for field, yr_label in year_field_map.items():
+            f_obj = request.files.get(field)
+            if f_obj and f_obj.filename:
+                parsed_img = smart_importer.parse_curriculum_photo(
+                    f_obj.read(),
+                    filename=f_obj.filename,
+                    department=department,
+                    year_label=yr_label,
+                    default_term=term,
+                    gemini_api_key=gemini_api_key,
+                )
+                curriculum_docs.append(parsed_img)
+
+        for extra_file in request.files.getlist('photos_bulk'):
+            if extra_file and extra_file.filename:
+                parsed_img = smart_importer.parse_curriculum_photo(
+                    extra_file.read(),
+                    filename=extra_file.filename,
+                    department=department,
+                    year_label=None,
+                    default_term=term,
+                    gemini_api_key=gemini_api_key,
+                )
+                curriculum_docs.append(parsed_img)
+
+        existing = load_data()
+        preview = smart_importer.build_import_preview(
+            existing_data=existing,
+            department_name=department,
+            term=term,
+            excel_parsed=excel_parsed,
+            curriculum_docs=curriculum_docs,
+            mode=mode,
+        )
+        return jsonify(preview)
+    except Exception as e:
+        return jsonify({"status": "ERROR", "message": f"Smart import parse error: {str(e)}"}), 500
+
+
+@app.route('/api/smart_import/apply', methods=['POST'])
+def api_smart_import_apply():
+    """Saves the confirmed Smart Import dataset into data.json after writing a safety backup."""
+    global GENERATED_TIMETABLE
+    try:
+        payload = request.json or {}
+        new_data = payload.get('data')
+        if not new_data or not isinstance(new_data, dict):
+            return jsonify({"status": "ERROR", "message": "Missing import data payload."}), 400
+        for req_k in ('departments', 'staffs', 'subjects', 'classes'):
+            if req_k not in new_data:
+                return jsonify({"status": "ERROR", "message": f"Missing required key '{req_k}'."}), 400
+
+        # Auto-backup previous data.json safely
+        try:
+            current = load_data()
+            backup_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'pre_import_backup.json')
+            with open(backup_path, 'w', encoding='utf-8') as bf:
+                json.dump(current, bf, indent=2)
+        except Exception:
+            pass
+
+        new_data.setdefault('fixed_slots', [])
+        new_data['timetable'] = None
+        new_data['timetable_odd'] = None
+        new_data['timetable_even'] = None
+        GENERATED_TIMETABLE = None
+        save_data(new_data)
+        return jsonify({"status": "SUCCESS"})
+    except Exception as e:
+        return jsonify({"status": "ERROR", "message": f"Failed to apply import: {str(e)}"}), 500
 
 def get_timetable_for_term(term, input_data=None):
     if input_data is not None:
@@ -1380,6 +1487,8 @@ def diagnose_data_internal(data):
                 
                 if assigned_id in staff_map:
                     target_dept = staff_map[assigned_id].get('department')
+                elif item.get('pending_external'):
+                    target_dept = 'External'
                 else:
                     sub = sub_map.get(sub_code)
                     target_dept = sub.get('department') if sub else cl.get('department')
@@ -1392,14 +1501,22 @@ def diagnose_data_internal(data):
         for d in departments:
             cap = dept_capacity.get(d, 0)
             dem = dept_demand.get(d, 0)
+            has_dept_staff = any(s.get('department') == d for s in staffs)
             if dem > cap:
                 deficit = dem - cap
-                issues.append({
-                    'type': 'DEPARTMENT_CAPACITY_DEFICIT',
-                    'title': f"Department Capacity Deficit ({d} - {term_name})",
-                    'details': f"Department '{d}' staff pool has a total capacity of {cap}h, but your classes require {dem}h in {term_name}. Short by -{deficit} hours!",
-                    'solution': f"Go to Staff Directory and increase working hours for staff in '{d}' (e.g. increase Dr. V. Upendran or other {d} staff by +{deficit}h)."
-                })
+                if not has_dept_staff:
+                    warnings.append({
+                        'type': 'PENDING_DEPARTMENT_IMPORT',
+                        'title': f"Pending Department Staff ({d} - {term_name})",
+                        'details': f"Classes require {dem}h from '{d}' in {term_name}, but no staff from '{d}' have been imported yet. Solver will schedule slots as 'Pending Dept' until you import '{d}'."
+                    })
+                else:
+                    issues.append({
+                        'type': 'DEPARTMENT_CAPACITY_DEFICIT',
+                        'title': f"Department Capacity Deficit ({d} - {term_name})",
+                        'details': f"Department '{d}' staff pool has a total capacity of {cap}h, but your classes require {dem}h in {term_name}. Short by -{deficit} hours!",
+                        'solution': f"Go to Staff Directory and increase working hours for staff in '{d}' (e.g. increase Dr. V. Upendran or other {d} staff by +{deficit}h)."
+                    })
 
     # 5. Staff Capacity vs Subject Demand Pool Check
     pool_demand = {}
@@ -1412,12 +1529,22 @@ def diagnose_data_internal(data):
                 eligible_staff_ids = tuple(sorted([s['id'] for s in staffs if sub_code in s.get('subjects', [])]))
                 
                 if not eligible_staff_ids:
-                    issues.append({
-                        'type': 'NO_STAFF_ASSIGNED',
-                        'title': f"Missing Teacher for Subject '{sub_code}'",
-                        'details': f"Class '{cl['name']}' requires '{sub_code}', but no teacher in Staff Directory has '{sub_code}' assigned in their eligible subjects!",
-                        'solution': f"Go to Staff Directory and edit at least one teacher to enable '{sub_code}'."
-                    })
+                    sub_obj = sub_map.get(sub_code, {})
+                    sub_dept = sub_obj.get('department', '')
+                    dept_has_staff = any(s.get('department') == sub_dept for s in staffs)
+                    if item.get('pending_external') or (not dept_has_staff):
+                        warnings.append({
+                            'type': 'PENDING_EXTERNAL_STAFF',
+                            'title': f"Pending Teacher Assignment ({sub_obj.get('name', sub_code)})",
+                            'details': f"Class '{cl['name']}' includes '{sub_code}' ({sub_obj.get('name', sub_code)}, {hrs}h) with no assigned staff yet (awaiting {sub_dept or 'external'} department import)."
+                        })
+                    else:
+                        issues.append({
+                            'type': 'NO_STAFF_ASSIGNED',
+                            'title': f"Missing Teacher for Subject '{sub_code}'",
+                            'details': f"Class '{cl['name']}' requires '{sub_code}', but no teacher in Staff Directory has '{sub_code}' assigned in their eligible subjects!",
+                            'solution': f"Go to Staff Directory and edit at least one teacher to enable '{sub_code}'."
+                        })
                     continue
                 
                 pool_key = (eligible_staff_ids, term_key)

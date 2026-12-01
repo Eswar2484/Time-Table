@@ -206,9 +206,9 @@ def export_excel_staffs(timetable, staffs_data):
                         theory_hours += 1
         total_hours = theory_hours + lab_hours
 
-        # Sheet name
-        sheet_name = f"{s_info['name'][:25]} ({s_id})"
-        sheet_name = sheet_name.replace(':', '-').replace('/', '-').replace('?', '-')
+        # Sheet name (Excel restricts sheet tab titles to 31 characters)
+        raw_tab = f"{s_info['name'][:18]} ({str(s_id)[-10:]})"
+        sheet_name = raw_tab.replace(':', '-').replace('/', '-').replace('?', '-')[:31]
         ws = wb.create_sheet(title=sheet_name)
         ws.views.sheetView[0].showGridLines = True
 

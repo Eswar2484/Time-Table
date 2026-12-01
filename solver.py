@@ -105,6 +105,8 @@ def solve_timetable(data):
         code = sub['code']
         sub_dept = sub.get('department')
         eligible = [s['id'] for s in staffs if (code in s.get('subjects', []) or s.get('department') == sub_dept)]
+        if not eligible and 'ST_DUMMY' in staff_by_id:
+            eligible = ['ST_DUMMY']
         subject_staff[code] = eligible
 
     # Decision variables: X[class, day, period, subject, staff]
@@ -134,6 +136,8 @@ def solve_timetable(data):
                 seen[sub_code] = []
             if t_id and str(t_id) not in ('None', 'null', 'ST_DUMMY', ''):
                 seen[sub_code].append((str(t_id), hrs))
+            elif item.get('pending_external') and 'ST_DUMMY' in staff_by_id:
+                seen[sub_code].append(('ST_DUMMY', hrs))
             else:
                 # Unassigned: use department fallback
                 for dep_tid in subject_staff.get(sub_code, []):
@@ -150,6 +154,8 @@ def solve_timetable(data):
                     t_assigned = item.get('staff_id')
                     if t_assigned and str(t_assigned) not in ('None', 'null', 'ST_DUMMY', ''):
                         eligible_staff = [str(t_assigned)]
+                    elif item.get('pending_external') and 'ST_DUMMY' in staff_by_id:
+                        eligible_staff = ['ST_DUMMY']
                     else:
                         eligible_staff = subject_staff.get(sub_code, [])
                     for t_id in eligible_staff:
@@ -255,6 +261,8 @@ def solve_timetable(data):
                     t_assigned = item.get('staff_id')
                     if t_assigned and str(t_assigned) not in ('None', 'null', 'ST_DUMMY', ''):
                         t_list = [str(t_assigned)]
+                    elif item.get('pending_external') and 'ST_DUMMY' in staff_by_id:
+                        t_list = ['ST_DUMMY']
                     else:
                         t_list = subject_staff.get(sub_code, [])
                     for t_id in t_list:
@@ -688,12 +696,15 @@ def solve_timetable(data):
                     
         for (c_name, d, p, sub_code, t_id), v in X.items():
             if solver.Value(v) == 1:
+                display_staff_name = staff_by_id[t_id]['name']
+                if t_id == 'ST_DUMMY' and not str(sub_code).startswith('DUMMY_'):
+                    display_staff_name = 'Pending Dept'
                 timetable[c_name][str(d)][str(p)] = {
                     'subject_code': sub_code,
                     'subject_name': subject_by_code[sub_code]['name'],
                     'subject_type': subject_by_code[sub_code]['type'],
                     'staff_id': t_id,
-                    'staff_name': staff_by_id[t_id]['name']
+                    'staff_name': display_staff_name
                 }
                 
         return {
