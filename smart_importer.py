@@ -636,10 +636,14 @@ def _infer_class_level_and_sem(class_name: str) -> Tuple[str, int]:
 
 
 def _read_workbook_sheets(file_bytes: bytes, filename: str) -> Dict[str, List[List[Any]]]:
-    """Reads all sheets from either .xls (xlrd) or .xlsx (openpyxl) into raw row lists."""
+    """Reads all sheets from .xls (xlrd), .xlsx (openpyxl), or .csv into raw row lists."""
     fn_lower = (filename or "").lower()
     sheets: Dict[str, List[List[Any]]] = {}
-    if fn_lower.endswith(".xls"):
+    if fn_lower.endswith(".csv"):
+        import csv
+        text = file_bytes.decode("utf-8-sig", errors="replace")
+        sheets["Sheet1"] = list(csv.reader(io.StringIO(text)))
+    elif fn_lower.endswith(".xls"):
         import xlrd
         wb = xlrd.open_workbook(file_contents=file_bytes)
         for sname in wb.sheet_names():
@@ -781,7 +785,7 @@ def parse_workload_excel(file_bytes: bytes, filename: str, department_name: str 
             if raw_inc and curr_staff_key:
                 inc_canon = _canonical_class_name(raw_inc)
                 inc_key = _class_match_key(inc_canon)
-                class_list.setdefault(inc_key, inc_canon)
+                # Do NOT register Class Incharge alone as a timetable class unless it appears in Class column
                 class_incharges[inc_key] = curr_staff_key
 
             if not raw_cls or raw_cls.lower() == "total" or not raw_sub:
@@ -820,7 +824,7 @@ def parse_workload_excel(file_bytes: bytes, filename: str, department_name: str 
     staffs_parsed = []
     for idx, sk in enumerate(staff_order, start=1):
         disp, max_h = staff_totals[sk]
-        inc_cls = next((class_list[ck] for ck, v in class_incharges.items() if v == sk), "")
+        inc_cls = next((class_list[ck] for ck, v in class_incharges.items() if v == sk and ck in class_list), "")
         staffs_parsed.append({
             "key": sk,
             "seq": idx,
@@ -831,14 +835,26 @@ def parse_workload_excel(file_bytes: bytes, filename: str, department_name: str 
         })
 
     classes_parsed = []
+    dept_low = (department_name or "").strip().lower()
+    dept_words = [
+        w for w in re.split(r"[^a-z]+", dept_low)
+        if len(w) >= 2 and w not in ("and", "of", "the", "department", "science", "arts", "studies")
+    ]
+    is_cs_dept = ("computer science" in dept_low) or (dept_low in ("cs", "ai&ml", "aiml", "cs & ai"))
+    is_bca_dept = ("computer application" in dept_low) or (dept_low == "bca")
     for ckey, cname in class_list.items():
         level, sem = _infer_class_level_and_sem(cname)
         inc_sk = class_incharges.get(ckey)
         # Heuristic: a class without incharge here AND <= 6h of dept hours and not named after dept is external
         dept_h = sum(a["hours"] for a in allocations if a["class_key"] == ckey)
+        if dept_h <= 0:
+            continue
         c_low = cname.lower()
-        dept_words = [w for w in re.split(r"[^a-z]+", department_name.lower()) if len(w) >= 3 and w not in ("and", "science", "arts")]
-        looks_dept = bool(re.search(r"\b(cs|ai|ai&ml|aiml)\b", c_low)) or any(re.search(rf"\b{re.escape(w)}\b", c_low) for w in dept_words)
+        looks_dept = (
+            (is_cs_dept and bool(re.search(r"\b(cs|ai|ai&ml|aiml)\b", c_low)))
+            or (is_bca_dept and bool(re.search(r"\bbca\b", c_low)))
+            or any(re.search(rf"\b{re.escape(w)}\b", c_low) for w in dept_words)
+        )
         is_external = (not inc_sk) and (dept_h > 0 and dept_h <= 6) and (not looks_dept)
         classes_parsed.append({
             "key": ckey,
@@ -928,43 +944,199 @@ def _format_title_case(raw_name: str) -> str:
     return t
 
 
+def _infer_legacy_subject_hours(sub: Dict[str, Any], lvl: str) -> int:
+    """Fallback weekly hours when a saved subject lacks explicit curriculum photo `hours`."""
+    nl = (sub.get("name") or "").lower()
+    dl = (sub.get("department") or "").strip().lower()
+    if dl in ("nme", "softskill") or any(k in nl for k in ("environmental", "gender", "soft skill", "energy economy", "basic tamil", "special tamil")):
+        return 2
+    if dl == "tamil" or "thamizh" in nl or "tamil" in nl:
+        return 4
+    if dl == "english":
+        return 4 if lvl == "UG" else 4  # adjusted up to 5 when 30h budget allows
+    if lvl == "PG":
+        return 5
+    return 4
+
+
+def _reconstruct_groups_from_saved_subjects(
+    subjects_by_code: Dict[str, Dict[str, Any]],
+    lvl: str,
+    base_sem: int,
+    term: str,
+    department_name: str,
+    cls_allocs: List[Dict[str, Any]],
+    prior_sub_hours_by_yr: Dict[Tuple[str, int, str], int],
+    prior_sub_hours_any: Dict[str, int],
+) -> List[Dict[str, Any]]:
+    """
+    Rebuilds curriculum option groups from already-saved `subjects` when uploading Workload Excel
+    without re-uploading curriculum photos in the same request.
+    """
+    yr_ord = "1st" if base_sem == 1 else ("2nd" if base_sem == 3 else "3rd")
+    target_sem = f"{lvl} {yr_ord} year {term}".strip().lower()
+    cand_subs = [
+        s for s in subjects_by_code.values()
+        if (s.get("semester") or "").strip().lower() == target_sem
+    ]
+    if not cand_subs:
+        return []
+
+    # 1. Exact photo metadata available (elective_group & hours saved on subjects)
+    if any(s.get("elective_group") for s in cand_subs):
+        grouped: Dict[str, List[Dict[str, Any]]] = {}
+        for s in cand_subs:
+            gtag = s.get("elective_group") or s["code"]
+            grouped.setdefault(gtag, []).append(s)
+        groups: List[Dict[str, Any]] = []
+        for opts in grouped.values():
+            hrs = max(
+                (int(o.get("hours") or prior_sub_hours_by_yr.get((lvl, base_sem, o["code"]), 0) or prior_sub_hours_any.get(o["code"], 0)) for o in opts),
+                default=0,
+            )
+            groups.append({"hours": hrs, "options": [dict(o) for o in opts]})
+        return groups
+
+    # 2. Legacy saved subjects (saved before elective_group/hours metadata existed):
+    #    Match Excel allocations directly so unchosen primary-dept electives are NOT duplicated,
+    #    and group mutually exclusive non-dept service options (e.g. Tamil/Sanskrit, NME options).
+    dept_low = (department_name or "").strip().lower()
+    matched_hours_by_code: Dict[str, int] = {}
+    matched_alloc_groups: Dict[str, List[Dict[str, Any]]] = {}
+    for a in cls_allocs:
+        best_score = 0.0
+        best_sub = None
+        for s in cand_subs:
+            sc = _subject_match_score(a["subject_raw"], s.get("name", ""), s["code"])
+            if sc > best_score:
+                best_score = sc
+                best_sub = s
+        if best_sub and best_score >= 0.45:
+            code = best_sub["code"]
+            matched_hours_by_code[code] = matched_hours_by_code.get(code, 0) + int(a.get("hours") or 0)
+            matched_alloc_groups.setdefault(code, []).append(best_sub)
+
+    groups = []
+    seen_codes = set()
+    for code, hrs in matched_hours_by_code.items():
+        sub = subjects_by_code[code]
+        seen_codes.add(code)
+        groups.append({"hours": hrs, "options": [dict(sub)]})
+
+    # Add non-primary-dept subjects from that year/semester (external service courses)
+    ext_buckets: Dict[str, List[Dict[str, Any]]] = {}
+    for s in cand_subs:
+        code = s["code"]
+        if code in seen_codes:
+            continue
+        s_dept = (s.get("department") or "").strip().lower()
+        # Exclude unchosen primary-department electives not allocated in the Excel sheet
+        if not s_dept or s_dept == dept_low:
+            continue
+        if s_dept == "tamil":
+            bkey = "tamil_lang"
+        elif s_dept == "nme":
+            bkey = "nme_elective"
+        elif s.get("type", "Theory") == "Theory":
+            bkey = f"{s_dept}:{code[:6]}"
+        else:
+            bkey = code
+        ext_buckets.setdefault(bkey, []).append(s)
+
+    ext_groups: List[Dict[str, Any]] = []
+    english_idx = None
+    non_eng_total = sum(g["hours"] for g in groups)
+    for bkey, opts in ext_buckets.items():
+        # Pick representative option cleanly (prefer Tamil over Sanskrit, Computer Org over Parallel Processing)
+        rep = opts[0]
+        for o in opts:
+            nl = (o.get("name") or "").lower()
+            if any(k in nl for k in ("pothu", "thamizh", "soft skill", "computer organization", "energy economy")):
+                rep = o
+                break
+        saved_h = max(
+            (int(o.get("hours") or prior_sub_hours_by_yr.get((lvl, base_sem, o["code"]), 0) or prior_sub_hours_any.get(o["code"], 0)) for o in opts),
+            default=0,
+        )
+        hrs = saved_h or _infer_legacy_subject_hours(rep, lvl)
+        grp_entry = {"hours": hrs, "options": [dict(o) for o in opts], "_is_english": (rep.get("department") or "").strip().lower() == "english"}
+        if grp_entry["_is_english"] and not saved_h:
+            english_idx = len(ext_groups)
+        else:
+            non_eng_total += hrs
+        ext_groups.append(grp_entry)
+
+    # Fit English between 4h and 5h to land cleanly at 30h when legacy hours weren't saved
+    if english_idx is not None:
+        rem = 30 - non_eng_total
+        if rem in (4, 5):
+            ext_groups[english_idx]["hours"] = rem
+        else:
+            ext_groups[english_idx]["hours"] = 5 if non_eng_total <= 25 else 4
+
+    for g in ext_groups:
+        g.pop("_is_english", None)
+        groups.append(g)
+
+    return groups
+
+
 def build_import_preview(
     existing_data: Dict[str, Any],
     department_name: str,
     term: str,
-    excel_parsed: Dict[str, Any],
+    excel_parsed: Optional[Dict[str, Any]],
     curriculum_docs: List[Dict[str, Any]],
     mode: str = "replace_dept",
 ) -> Dict[str, Any]:
     """
-    Combines parsed Workload Excel + Curriculum Photos into an importable preview dataset.
-    mode:
-      - 'replace_dept': Removes previous data strictly belonging to `department_name` and replaces it cleanly, keeping other departments.
-      - 'merge': Keeps everything existing and merges/updates staff, subjects, classes.
-      - 'replace_all': Fresh setup starting with only this imported data.
+    Combines optional parsed Workload Excel + Curriculum Photos into an importable preview dataset.
+    If excel_parsed is None (photos-only mode), only subjects and new departments are extracted/merged,
+    preserving all existing classes, staffs, fixed slots, and timetables.
     """
+    photos_only = excel_parsed is None
+    excel_parsed = excel_parsed or {"staffs": [], "classes": [], "allocations": []}
+
     base = copy.deepcopy(existing_data or {})
+    if photos_only:
+        mode = "merge"
+    prior_classes_by_name: Dict[str, Dict[str, Any]] = {
+        cl["name"]: copy.deepcopy(cl) for cl in base.get("classes", []) if cl.get("name")
+    }
+    term_key = "even_syllabus" if term == "even" else "syllabus"
+    prior_sub_hours_by_yr: Dict[Tuple[str, int, str], int] = {}
+    prior_sub_hours_any: Dict[str, int] = {}
+    for pcl in prior_classes_by_name.values():
+        for it in pcl.get(term_key, []):
+            sc = it.get("subject_code")
+            ch = it.get("curriculum_hours") or it.get("hours")
+            if sc and ch:
+                prior_sub_hours_any[sc] = int(ch)
+                prior_sub_hours_by_yr[(pcl.get("level", "UG"), int(pcl.get("semester", 1)), sc)] = int(ch)
+
     if mode == "replace_all":
         base = {"departments": [], "staffs": [], "subjects": [], "classes": [], "fixed_slots": [], "timetable": None, "timetable_odd": None, "timetable_even": None}
-    elif mode == "replace_dept":
+    elif mode == "replace_dept" and department_name:
         dept_low = department_name.strip().lower()
         base["staffs"] = [s for s in base.get("staffs", []) if (s.get("department") or "").strip().lower() != dept_low]
-        base["subjects"] = [s for s in base.get("subjects", []) if (s.get("department") or "").strip().lower() != dept_low]
+        # Only replace existing department subjects when new curriculum photos are provided;
+        # when uploading Workload Excel alone, preserve previously saved subjects so allocations match them!
+        if curriculum_docs:
+            uploaded_semesters = {
+                (d.get("year_label") or "").strip().lower() for d in curriculum_docs if d.get("year_label")
+            }
+            base["subjects"] = [
+                s for s in base.get("subjects", [])
+                if not (
+                    (s.get("department") or "").strip().lower() == dept_low
+                    and (not uploaded_semesters or (s.get("semester") or "").strip().lower() in uploaded_semesters)
+                )
+            ]
         kept_classes = []
-        removed_class_names = set()
         for cl in base.get("classes", []):
-            if (cl.get("department") or "").strip().lower() == dept_low:
-                removed_class_names.add(cl.get("name"))
-            else:
+            if (cl.get("department") or "").strip().lower() != dept_low:
                 kept_classes.append(cl)
         base["classes"] = kept_classes
-        # Clean fixed slots referencing removed classes or removed CS subjects
-        valid_sub_codes = {s["code"] for s in base["subjects"]}
-        base["fixed_slots"] = [
-            fs for fs in base.get("fixed_slots", [])
-            if fs.get("class_name") not in removed_class_names
-            and (not fs.get("subject_code") or fs.get("subject_code") in valid_sub_codes)
-        ]
 
     warnings: List[str] = []
 
@@ -972,6 +1144,8 @@ def build_import_preview(
     # Note: 'UG 1st year even' -> ('UG', 1), 'UG 2nd year even' -> ('UG', 3), 'UG 3rd year even' -> ('UG', 5)
     curr_by_yr: Dict[Tuple[str, int], List[Dict[str, Any]]] = {}
     subjects_by_code: Dict[str, Dict[str, Any]] = {s["code"]: dict(s) for s in base.get("subjects", [])}
+    extracted_subjects: List[Dict[str, Any]] = []
+    seen_extracted = set()
 
     for doc in curriculum_docs:
         yl = doc.get("year_label", f"UG 1st year {term}")
@@ -980,18 +1154,26 @@ def build_import_preview(
         base_sem = (yr_num - 1) * 2 + 1  # 1, 3, 5
         curr_by_yr[(lvl, base_sem)] = doc.get("groups", [])
 
-        # Register ALL extracted subjects in master subjects registry
-        for grp in doc.get("groups", []):
+        # Register ALL extracted subjects in master subjects registry (preserving hours & elective group)
+        for g_idx, grp in enumerate(doc.get("groups", [])):
+            grp_hrs = grp.get("hours", 0)
+            grp_tag = f"{yl}::g{g_idx}"
             for opt in grp.get("options", []):
                 code = opt["code"]
+                sugg_dept = opt.get("department") or infer_subject_department(code, opt["name"], department_name)
                 sub_obj = {
                     "code": code,
                     "name": opt["name"],
-                    "department": opt.get("department") or infer_subject_department(code, opt["name"], department_name),
+                    "department": sugg_dept,
                     "type": opt.get("type") or _infer_subject_type(code, opt["name"]),
                     "semester": yl,
+                    "hours": grp_hrs,
+                    "elective_group": grp_tag,
                 }
                 subjects_by_code[code] = sub_obj
+                if code not in seen_extracted:
+                    seen_extracted.add(code)
+                    extracted_subjects.append(dict(sub_obj))
 
     # 2. Build/merge staff IDs
     existing_ids = {str(s["id"]) for s in base.get("staffs", [])}
@@ -1041,10 +1223,34 @@ def build_import_preview(
                 break
 
         cls_allocs = [a for a in excel_parsed.get("allocations", []) if a["class_key"] == cl_meta["key"]]
-        groups = [] if is_ext else curr_by_yr.get((lvl, base_sem), [])
+        # If this class ALREADY belongs to a different department and this Excel only allocates partial service hours
+        # without an incharge here (e.g. BCA teaching 5h or Physics teaching 10h inside a CS class), treat as external update!
+        if (
+            existing_cl
+            and (existing_cl.get("department") or "").strip().lower() != (department_name or "").strip().lower()
+            and not inc_key
+            and sum(a["hours"] for a in cls_allocs) < 25
+        ):
+            is_ext = True
 
         if is_ext:
-            # External department class (e.g., II B.COM CA, I B.Sc (MICRO BIO)): keep/update only CS allocated hours
+            groups = []
+        elif (lvl, base_sem) in curr_by_yr:
+            groups = curr_by_yr[(lvl, base_sem)]
+        else:
+            groups = _reconstruct_groups_from_saved_subjects(
+                subjects_by_code=subjects_by_code,
+                lvl=lvl,
+                base_sem=base_sem,
+                term=term,
+                department_name=department_name,
+                cls_allocs=cls_allocs,
+                prior_sub_hours_by_yr=prior_sub_hours_by_yr,
+                prior_sub_hours_any=prior_sub_hours_any,
+            )
+
+        if is_ext:
+            # External service allocation into an existing/external class: update ONLY these allocated subjects
             if existing_cl:
                 cl_obj = copy.deepcopy(existing_cl)
             else:
@@ -1061,19 +1267,51 @@ def build_import_preview(
                     "even_syllabus": [],
                 }
             syl = list(cl_obj.get(term_key, []))
+            yr_ord = "1st" if base_sem == 1 else ("2nd" if base_sem == 3 else "3rd")
+            target_sem_low = f"{lvl} {yr_ord} year {term}".strip().lower()
+            dept_low = (department_name or "").strip().lower()
+            cl_dept_low = (cl_obj.get("department") or "").strip().lower()
+
             for a in cls_allocs:
                 sid = staff_key_to_id[a["staff_key"]]
-                # Check if a matching subject already exists in subjects_by_code or syl
                 matched_code = None
-                for sc, sobj in subjects_by_code.items():
-                    if sobj.get("department") == cl_obj["department"] and _subject_match_score(a["subject_raw"], sobj.get("name", ""), sc) >= 0.7:
+                best_sc = 0.0
+
+                # 1. Highest priority: subject already present in this class's own syllabus
+                for item in syl:
+                    sc = item.get("subject_code")
+                    sobj = subjects_by_code.get(sc, {})
+                    score = _subject_match_score(a["subject_raw"], sobj.get("name", ""), sc)
+                    if score >= 0.65 and score > best_sc:
+                        best_sc = score
                         matched_code = sc
-                        break
+
+                # 2. Same semester & matching department in master subjects list
+                if not matched_code:
+                    for sc, sobj in subjects_by_code.items():
+                        s_sem_low = (sobj.get("semester") or "").strip().lower()
+                        s_dept_low = (sobj.get("department") or "").strip().lower()
+                        if s_sem_low == target_sem_low and s_dept_low in (dept_low, cl_dept_low, "external"):
+                            score = _subject_match_score(a["subject_raw"], sobj.get("name", ""), sc)
+                            if score >= 0.7 and score > best_sc:
+                                best_sc = score
+                                matched_code = sc
+
+                # 3. Fallback across semesters matching department
+                if not matched_code:
+                    for sc, sobj in subjects_by_code.items():
+                        s_dept_low = (sobj.get("department") or "").strip().lower()
+                        if s_dept_low in (dept_low, cl_dept_low):
+                            score = _subject_match_score(a["subject_raw"], sobj.get("name", ""), sc)
+                            if score >= 0.7 and score > best_sc:
+                                best_sc = score
+                                matched_code = sc
+
                 if not matched_code:
                     # Clean auto code for external service course
                     ext_prefix = re.sub(r"[^A-Z0-9]", "", cl_obj["department"].upper())[:5] or "EXT"
                     matched_code = f"{ext_prefix}_{len(subjects_by_code) + 1}"
-                    sem_str = f"{lvl} {'1st' if base_sem == 1 else ('2nd' if base_sem == 3 else '3rd')} year {term}"
+                    sem_str = f"{lvl} {yr_ord} year {term}"
                     subjects_by_code[matched_code] = {
                         "code": matched_code,
                         "name": _format_title_case(a["subject_raw"]),
@@ -1081,12 +1319,29 @@ def build_import_preview(
                         "type": _infer_subject_type(matched_code, a["subject_raw"]),
                         "semester": sem_str,
                     }
+                elif (subjects_by_code[matched_code].get("department") or "").strip().lower() in ("external", ""):
+                    subjects_by_code[matched_code]["department"] = department_name
+
                 if matched_code not in new_staffs_by_id[sid]["subjects"]:
                     new_staffs_by_id[sid]["subjects"].append(matched_code)
-                # Remove old unassigned duplicate of same code, append staff row
-                syl = [x for x in syl if not (x["subject_code"] == matched_code and not x.get("staff_id"))]
+
+                # Preserve curriculum_hours from any existing row, and replace Pending placeholder cleanly
+                existing_cur_h = next(
+                    (x.get("curriculum_hours") or x.get("hours") for x in syl if x["subject_code"] == matched_code),
+                    a["hours"],
+                )
+                syl = [
+                    x for x in syl
+                    if not (
+                        x["subject_code"] == matched_code
+                        and (not x.get("staff_id") or str(x.get("staff_id")) == "ST_DUMMY" or str(x.get("staff_id")) not in new_staffs_by_id)
+                    )
+                ]
                 if not any(x["subject_code"] == matched_code and str(x.get("staff_id")) == sid for x in syl):
-                    syl.append({"subject_code": matched_code, "hours": a["hours"], "staff_id": sid, "curriculum_hours": a["hours"]})
+                    syl.append({"subject_code": matched_code, "hours": a["hours"], "staff_id": sid, "curriculum_hours": existing_cur_h})
+            for x in syl:
+                if x.get("staff_id") and str(x.get("staff_id")) not in new_staffs_by_id and str(x.get("staff_id")) != "ST_DUMMY":
+                    x["staff_id"] = None
             cl_obj[term_key] = syl
             classes_by_name[cname] = cl_obj
             continue
@@ -1115,6 +1370,9 @@ def build_import_preview(
             curr_hrs = grp["hours"]
             if gi in used_groups:
                 entries = used_groups[gi]
+                alloc_sum = sum(a["hours"] for _, a in entries)
+                if not curr_hrs:
+                    curr_hrs = alloc_sum
                 # Group by chosen option (normally 1 option per group; preserve split-staff rows!)
                 for oi, a in entries:
                     chosen_opt = grp["options"][oi]
@@ -1131,7 +1389,6 @@ def build_import_preview(
                         "staff_id": sid,
                         "curriculum_hours": curr_hrs,
                     })
-                alloc_sum = sum(a["hours"] for _, a in entries)
                 if alloc_sum != curr_hrs:
                     opt_name = grp["options"][entries[0][0]]["name"]
                     warnings.append(f"{cname}: '{opt_name}' has {alloc_sum}h in Excel vs {curr_hrs}h in syllabus photo.")
@@ -1141,7 +1398,7 @@ def build_import_preview(
                 # Prefer Tamil over Sanskrit or Soft Skills over Ethical Hacking or Computer Org over Parallel Processing if multiple
                 for opt in grp["options"]:
                     nl = opt["name"].lower()
-                    if any(k in nl for k in ["soft skill", "computer organization", "energy economy"]):
+                    if any(k in nl for k in ["pothu", "thamizh", "soft skill", "computer organization", "energy economy"]):
                         chosen_opt = opt
                         break
                 code = chosen_opt["code"]
@@ -1161,14 +1418,38 @@ def build_import_preview(
                     "pending_external": True,
                 })
 
-        # Add any unmatched Excel rows safely
+        # Before generating synthetic codes for unmatched Excel rows, check existing master subjects_by_code globally
+        still_unmatched = []
         for a in unmatched_allocs:
+            best_sc = 0.0
+            best_code = None
+            for sc, sobj in subjects_by_code.items():
+                score = _subject_match_score(a["subject_raw"], sobj.get("name", ""), sc)
+                if score > best_sc:
+                    best_sc = score
+                    best_code = sc
+            if best_code and best_sc >= 0.72:
+                sid = staff_key_to_id[a["staff_key"]]
+                subjects_by_code[best_code]["department"] = department_name
+                if best_code not in new_staffs_by_id[sid]["subjects"]:
+                    new_staffs_by_id[sid]["subjects"].append(best_code)
+                new_syllabus.append({
+                    "subject_code": best_code,
+                    "hours": a["hours"],
+                    "staff_id": sid,
+                    "curriculum_hours": int(subjects_by_code[best_code].get("hours") or a["hours"]),
+                })
+            else:
+                still_unmatched.append(a)
+
+        # Add any truly unknown Excel rows safely
+        for a in still_unmatched:
             sid = staff_key_to_id[a["staff_key"]]
             auto_code = _make_auto_subject_code(department_name, f"{lvl} {base_sem}", a["subject_raw"], len(subjects_by_code) + 1)
             yl_str = f"{lvl} {'1st' if base_sem == 1 else ('2nd' if base_sem == 3 else '3rd')} year {term}"
             subjects_by_code[auto_code] = {
                 "code": auto_code,
-                "name": a["subject_raw"].title(),
+                "name": _format_title_case(a["subject_raw"]),
                 "department": department_name,
                 "type": _infer_subject_type(auto_code, a["subject_raw"]),
                 "semester": yl_str,
@@ -1201,20 +1482,34 @@ def build_import_preview(
                     excess -= take
             warnings.append(f"{cname}: Total was {tot_h}h (due to Excel vs photo difference). Auto-adjusted unassigned non-dept hours to keep total at 30/30h.")
 
-        cl_obj = copy.deepcopy(existing_cl) if existing_cl else {
-            "name": cname,
-            "department": department_name,
-            "level": lvl,
-            "semester": base_sem,
-            "incharge": inc_id,
-            "syllabus": [],
-            "even_syllabus": [],
-        }
+        if existing_cl:
+            cl_obj = copy.deepcopy(existing_cl)
+        elif cname in prior_classes_by_name:
+            cl_obj = copy.deepcopy(prior_classes_by_name[cname])
+        else:
+            cl_obj = {
+                "name": cname,
+                "department": department_name,
+                "level": lvl,
+                "semester": base_sem,
+                "incharge": inc_id,
+                "syllabus": [],
+                "even_syllabus": [],
+            }
         cl_obj["department"] = department_name
         if inc_id:
             cl_obj["incharge"] = inc_id
         cl_obj[term_key] = new_syllabus
         classes_by_name[cname] = cl_obj
+
+    # 3b. Prune orphaned fixed slots (only drop if class or subject no longer exists)
+    valid_class_names = set(classes_by_name.keys())
+    valid_sub_codes = set(subjects_by_code.keys())
+    base["fixed_slots"] = [
+        fs for fs in base.get("fixed_slots", [])
+        if (not fs.get("class_name") or fs.get("class_name") in valid_class_names)
+        and (not fs.get("subject_code") or fs.get("subject_code") in valid_sub_codes)
+    ]
 
     # 4. Collect all departments referenced
     depts = list(base.get("departments", []))
@@ -1232,21 +1527,23 @@ def build_import_preview(
         "subjects": list(subjects_by_code.values()),
         "classes": list(classes_by_name.values()),
         "fixed_slots": base.get("fixed_slots", []),
-        "timetable": None,
-        "timetable_odd": None,
-        "timetable_even": None,
+        "timetable": base.get("timetable") if photos_only else None,
+        "timetable_odd": base.get("timetable_odd") if photos_only else None,
+        "timetable_even": base.get("timetable_even") if photos_only else None,
     }
 
     return {
         "status": "SUCCESS",
+        "photos_only": photos_only,
         "warnings": warnings,
         "summary": {
             "department": department_name,
             "term": term,
             "staffs_added": len(excel_parsed.get("staffs", [])),
-            "subjects_count": sum(len(g.get("options", [])) for d in curriculum_docs for g in d.get("groups", [])),
+            "subjects_count": len(extracted_subjects),
             "classes_built": len(excel_parsed.get("classes", [])),
         },
+        "extracted_subjects": extracted_subjects,
         "curriculum_docs": curriculum_docs,
         "data": merged_data,
     }

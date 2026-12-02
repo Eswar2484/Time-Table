@@ -527,15 +527,15 @@
             background-color: #f8fafc;
             color: #475569;
             font-weight: 700;
-            padding: 1.1rem 1rem;
+            padding: 0.85rem 0.75rem;
             border-bottom: 2px solid #e2e8f0;
             text-transform: uppercase;
-            letter-spacing: 0.06em;
-            font-size: 0.75rem;
+            letter-spacing: 0.05em;
+            font-size: 0.74rem;
         }
 
         td {
-            padding: 1.1rem 1rem;
+            padding: 0.85rem 0.75rem;
             border-bottom: 1px solid #f1f5f9;
             background: #ffffff;
             color: var(--text-muted);
@@ -904,10 +904,18 @@
         /* Syllabus Form */
         .syllabus-item-form {
             display: grid;
-            grid-template-columns: 2fr 1fr auto;
-            gap: 0.8rem;
+            grid-template-columns: minmax(0, 1fr) 86px 40px;
+            gap: 0.65rem;
             align-items: center;
             margin-bottom: 0.6rem;
+        }
+
+        .syllabus-item-form > *,
+        .syllabus-item-form .searchable-select-container,
+        .syllabus-item-form select {
+            min-width: 0;
+            max-width: 100%;
+            box-sizing: border-box;
         }
 
         .syllabus-total {
@@ -1586,15 +1594,17 @@
                 <div class="filter-container" id="subject-filters"></div>
 
                 <!-- Subject Search Filter -->
-                <div style="margin-bottom: 1.5rem; display: flex; gap: 8px; max-width: 400px; flex-wrap: wrap;">
+                <div style="margin-bottom: 1.5rem; display: flex; gap: 8px; max-width: 600px; flex-wrap: wrap; align-items: center;">
                     <input type="text" id="subject-search-input" placeholder="Search subject by Code or Name..." oninput="renderSubjectsTable()" style="flex: 1; padding: 0.6rem 0.8rem; border: 1px solid var(--border-color); border-radius: 8px; font-size: 0.9rem; outline: none; background:#ffffff;" />
                     <button class="btn btn-secondary" onclick="clearSubjectSearch()" style="padding: 0.6rem 1rem; font-size:0.9rem; display:flex; align-items:center; gap:6px;"><i class="fa-solid fa-xmark"></i> Clear</button>
+                    <span id="subjects-count-badge" class="badge badge-cyan" style="font-size:0.85rem;">0 Subjects</span>
                 </div>
                 
                 <div class="table-responsive">
                     <table>
                         <thead>
                             <tr>
+                                <th style="width:60px;">S.No</th>
                                 <th>Subject Code</th>
                                 <th>Subject Name</th>
                                 <th>Department</th>
@@ -1686,6 +1696,7 @@
                     </div>
 
                     <form id="form-fixed-slot" onsubmit="addFixedSlot(event)">
+                        <input type="hidden" id="fixed-edit-id" value="">
                         <!-- Section 1: Pin by Class Fields -->
                         <div id="pin-section-class" style="display:grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap:1rem; margin-bottom:1.2rem;">
                             <div class="form-group" style="margin:0;">
@@ -1792,9 +1803,12 @@
 
                         <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.5rem;">
                             <div style="font-size:0.85rem; color:var(--text-muted);">
-                                <i class="fa-solid fa-circle-info"></i> The solver locks this period and automatically schedules all remaining hours.
+                                <i class="fa-solid fa-circle-info"></i> The solver locks this period and automatically schedules all remaining hours (cannot exceed weekly syllabus hours).
                             </div>
-                            <button type="submit" id="btn-submit-fixed-slot" class="btn btn-primary"><i class="fa-solid fa-lock"></i> Lock Slot</button>
+                            <div style="display:flex; gap:0.5rem; align-items:center;">
+                                <button type="button" id="btn-cancel-fixed-edit" class="btn btn-secondary" style="display:none;" onclick="cancelFixedSlotEdit()"><i class="fa-solid fa-xmark"></i> Cancel Edit</button>
+                                <button type="submit" id="btn-submit-fixed-slot" class="btn btn-primary"><i class="fa-solid fa-lock"></i> Lock Slot</button>
+                            </div>
                         </div>
                     </form>
                 </div>
@@ -1825,7 +1839,7 @@
                                 <th style="width:100px;">Term</th>
                                 <th>Locked Day</th>
                                 <th>Locked Period</th>
-                                <th style="width:80px; text-align:center;">Action</th>
+                                <th style="width:105px; text-align:center;">Action</th>
                             </tr>
                         </thead>
                         <tbody id="fixed-slots-table-body">
@@ -2046,8 +2060,8 @@
                     </div>
                 </div>
                 <div class="form-group" style="margin-bottom:1.5rem;">
-                    <label for="class-incharge">Class Incharge</label>
-                    <select id="class-incharge" required>
+                    <label for="class-incharge">Class Incharge <span style="font-weight:400; color:var(--text-muted); font-size:0.8rem;">(Optional)</span></label>
+                    <select id="class-incharge">
                         <!-- Populated dynamically -->
                     </select>
                 </div>
@@ -2224,16 +2238,16 @@
                 <i class="fa-solid fa-wand-magic-sparkles"></i> Smart Auto-Import (Curriculum Photos + Workload Excel)
             </h3>
             <p style="color:var(--text-muted); font-size:0.88rem; margin-bottom:1.2rem; line-height:1.45;">
-                Automatically create Departments, Subjects (with official codes & weekly hour limits from photos), Staffs (names, working hours, incharges), and 30-hour Class Syllabi directly from your curriculum photos & Excel sheet.
+                Upload <strong>Curriculum Photos</strong> (to extract Subject Codes & Names and assign/create Departments) and optionally upload a <strong>Workload Excel</strong> to also create Staffs, Incharges & 30h Class Syllabi.
             </p>
 
             <!-- STEP 1: UPLOAD FORM -->
             <div id="smart-import-step1">
                 <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 1rem; margin-bottom: 1rem;">
                     <div class="form-group" style="margin-bottom:0;">
-                        <label for="si-dept-name">Department Name *</label>
-                        <input type="text" id="si-dept-name" placeholder="e.g. Computer Science" value="Computer Science">
-                        <span style="font-size:0.75rem; color:var(--text-muted);">CS & AI&ML classes can share one department name.</span>
+                        <label for="si-dept-name">Default Department Name <span style="font-weight:400; color:var(--text-muted);">(Optional for photos)</span></label>
+                        <input type="text" id="si-dept-name" placeholder="e.g. Computer Science (or type per subject next)">
+                        <span style="font-size:0.75rem; color:var(--text-muted);">Required if uploading Excel; leave blank to type department per subject in preview.</span>
                     </div>
                     <div class="form-group" style="margin-bottom:0;">
                         <label for="si-term">Semester Term</label>
@@ -2243,7 +2257,7 @@
                         </select>
                     </div>
                     <div class="form-group" style="margin-bottom:0;">
-                        <label for="si-mode">Import Mode</label>
+                        <label for="si-mode">Import Mode <span style="font-weight:400; color:var(--text-muted);">(with Excel)</span></label>
                         <select id="si-mode">
                             <option value="replace_dept" selected>Update / Replace Only This Department</option>
                             <option value="merge">Merge Into Existing Database</option>
@@ -2253,7 +2267,7 @@
                 </div>
 
                 <div class="form-group" style="margin-bottom: 1.2rem;">
-                    <label>Workload Excel Sheet (.xls or .xlsx) *</label>
+                    <label>Workload Excel Sheet (.xls or .xlsx) <span style="font-weight:400; color:var(--text-muted);">(Optional — skip if extracting Subjects from Photos only)</span></label>
                     <input type="file" id="si-excel-file" accept=".xls,.xlsx" style="padding: 0.6rem; border: 1.5px dashed #10b981; border-radius: 8px; background: #f0fdf4; width: 100%; cursor: pointer;">
                 </div>
 
@@ -2261,7 +2275,7 @@
                     <label style="font-weight:700; color:var(--primary-color); display:block; margin-bottom:0.7rem;">
                         <i class="fa-solid fa-images"></i> Curriculum Structure Photos (1st / 2nd / 3rd Year UG & PG)
                     </label>
-                    <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap:0.75rem;">
+                    <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap:0.75rem; margin-bottom:0.8rem;">
                         <div>
                             <label for="si-photo-ug1" style="font-size:0.78rem;">UG 1st Year Photo</label>
                             <input type="file" id="si-photo-ug1" accept="image/*" style="font-size:0.75rem; width:100%;">
@@ -2283,6 +2297,10 @@
                             <input type="file" id="si-photo-pg2" accept="image/*" style="font-size:0.75rem; width:100%;">
                         </div>
                     </div>
+                    <div style="border-top:1px dashed var(--border-color); padding-top:0.65rem;">
+                        <label for="si-photos-bulk" style="font-size:0.78rem; color:var(--text-muted);">Or Upload Multiple Photos Together (auto-detects year from filename like <code>1st year.jpg</code>, <code>2nd.jpg</code>):</label>
+                        <input type="file" id="si-photos-bulk" accept="image/*" multiple style="font-size:0.78rem; width:100%; margin-top:0.25rem;">
+                    </div>
                 </div>
 
                 <details style="margin-bottom:1.2rem; font-size:0.82rem; color:var(--text-muted);">
@@ -2294,11 +2312,16 @@
 
                 <div id="si-error-box" style="display:none; padding:0.8rem 1rem; border-radius:8px; background:rgba(239,68,68,0.08); border:1px solid var(--danger-color); color:var(--danger-color); font-size:0.86rem; margin-bottom:1rem;"></div>
 
-                <div class="form-actions" style="display:flex; justify-content:flex-end; gap:0.8rem;">
-                    <button type="button" class="btn" onclick="closeModal('modal-smart-import')">Cancel</button>
-                    <button type="button" class="btn btn-primary" id="si-scan-btn" onclick="runSmartImportScan()" style="background:#059669; border-color:#059669;">
-                        <i class="fa-solid fa-magnifying-glass"></i> Scan Photos & Excel &rarr; Preview
+                <div class="form-actions" style="display:flex; justify-content:space-between; align-items:center; gap:0.8rem; flex-wrap:wrap;">
+                    <button type="button" class="btn btn-secondary" onclick="resetSmartImportInputs()" title="Erase all selected Excel and Photo files">
+                        <i class="fa-solid fa-eraser"></i> Clear Selected Files
                     </button>
+                    <div style="display:flex; gap:0.8rem;">
+                        <button type="button" class="btn" onclick="closeModal('modal-smart-import')">Cancel</button>
+                        <button type="button" class="btn btn-primary" id="si-scan-btn" onclick="runSmartImportScan()" style="background:#059669; border-color:#059669;">
+                            <i class="fa-solid fa-magnifying-glass"></i> Scan Photos & Excel &rarr; Preview
+                        </button>
+                    </div>
                 </div>
             </div>
 
@@ -2307,14 +2330,15 @@
                 <div id="si-summary-bar" style="display:flex; gap:0.6rem; flex-wrap:wrap; margin-bottom:0.8rem;"></div>
                 <div id="si-warnings-box" style="display:none; padding:0.75rem 1rem; border-radius:8px; background:#fffbeb; border:1px solid #f59e0b; color:#92400e; font-size:0.82rem; margin-bottom:0.9rem; max-height:110px; overflow-y:auto;"></div>
 
-                <div style="display:flex; gap:0.5rem; margin-bottom:0.8rem; border-bottom:1px solid var(--border-color); padding-bottom:0.5rem;">
-                    <button type="button" class="btn btn-secondary si-tab-btn" onclick="switchSmartPreviewTab('classes', this)" style="background:var(--primary-color); color:#fff;">Classes & 30h Syllabi</button>
-                    <button type="button" class="btn btn-secondary si-tab-btn" onclick="switchSmartPreviewTab('subjects', this)">Extracted Subjects</button>
-                    <button type="button" class="btn btn-secondary si-tab-btn" onclick="switchSmartPreviewTab('staffs', this)">Staff & Incharges</button>
+                <div style="display:flex; gap:0.5rem; margin-bottom:0.8rem; border-bottom:1px solid var(--border-color); padding-bottom:0.5rem; flex-wrap:wrap;">
+                    <button type="button" class="btn btn-secondary si-tab-btn" id="si-tab-subjects-btn" onclick="switchSmartPreviewTab('subjects', this)">Extracted Subjects & Departments</button>
+                    <button type="button" class="btn btn-secondary si-tab-btn" id="si-tab-classes-btn" onclick="switchSmartPreviewTab('classes', this)">Classes & 30h Syllabi</button>
+                    <button type="button" class="btn btn-secondary si-tab-btn" id="si-tab-staffs-btn" onclick="switchSmartPreviewTab('staffs', this)">Staff & Incharges</button>
                 </div>
+                <datalist id="si-dept-datalist"></datalist>
 
                 <div id="si-preview-classes" class="si-preview-panel" style="max-height:360px; overflow-y:auto;"></div>
-                <div id="si-preview-subjects" class="si-preview-panel" style="max-height:360px; overflow-y:auto; display:none;"></div>
+                <div id="si-preview-subjects" class="si-preview-panel" style="max-height:390px; overflow-y:auto; display:none;"></div>
                 <div id="si-preview-staffs" class="si-preview-panel" style="max-height:360px; overflow-y:auto; display:none;"></div>
 
                 <div class="form-actions" style="display:flex; justify-content:space-between; margin-top:1.2rem;">
@@ -3632,17 +3656,53 @@
                 logMessage(`Added new staff member: ${name} (${newId}).`, "success");
             }
 
+            // Clear pending_external flags on class syllabus rows explicitly covered by this staff member
+            let linkedAnyPending = false;
+            (appData.classes || []).forEach(cl => {
+                ["syllabus", "even_syllabus"].forEach(tk => {
+                    (cl[tk] || []).forEach(it => {
+                        const unassigned = !it.staff_id || String(it.staff_id) === "ST_DUMMY";
+                        if (!unassigned) return;
+                        if (subjects.includes(it.subject_code)) {
+                            delete it.pending_external;
+                            const matchingTeachers = appData.staffs.filter(s => (s.subjects || []).includes(it.subject_code));
+                            if (matchingTeachers.length === 1) {
+                                it.staff_id = newId;
+                            }
+                            linkedAnyPending = true;
+                        }
+                    });
+                });
+            });
+
             closeModal('modal-staff');
             renderStaffsTable();
+            if (linkedAnyPending && typeof renderClassesTable === "function") {
+                renderClassesTable();
+            }
             saveConfig();
+            if (linkedAnyPending && (appData.timetable || appData.timetable_odd || appData.timetable_even)) {
+                logMessage(`Linked ${name} to pending class subject(s). Click "Generate Timetable" to replace "Pending Dept" slots.`, "info");
+            }
         }
 
         // Delete staff member
         function deleteStaff(id) {
             if (confirm(`Are you sure you want to delete staff member: ${id}?`)) {
                 appData.staffs = appData.staffs.filter(s => s.id !== id);
+                (appData.classes || []).forEach(cl => {
+                    if (String(cl.incharge) === String(id)) cl.incharge = "";
+                    ["syllabus", "even_syllabus"].forEach(tk => {
+                        (cl[tk] || []).forEach(it => {
+                            if (String(it.staff_id) === String(id)) {
+                                it.staff_id = null;
+                            }
+                        });
+                    });
+                });
                 logMessage(`Deleted staff member with ID ${id}.`, "info");
                 renderStaffsTable();
+                renderClassesTable();
                 saveConfig();
             }
         }
@@ -3738,14 +3798,23 @@
                 );
             }
 
+            const countBadge = document.getElementById("subjects-count-badge");
+            if (countBadge) {
+                const totalAll = (appData.subjects || []).length;
+                countBadge.innerText = subjectsToRender.length === totalAll
+                    ? `${totalAll} Subjects`
+                    : `${subjectsToRender.length} of ${totalAll} Subjects`;
+            }
+
             if (subjectsToRender.length === 0) {
-                tbody.innerHTML = `<tr><td colspan="6" style="text-align:center; font-style:italic;">No subjects found.</td></tr>`;
+                tbody.innerHTML = `<tr><td colspan="7" style="text-align:center; font-style:italic;">No subjects found.</td></tr>`;
                 return;
             }
 
-            subjectsToRender.forEach(sub => {
+            subjectsToRender.forEach((sub, idx) => {
                 const tr = document.createElement("tr");
                 tr.innerHTML = `
+                    <td><strong>${idx + 1}</strong></td>
                     <td><strong>${sub.code}</strong></td>
                     <td>${sub.name}</td>
                     <td>${sub.department}</td>
@@ -3989,11 +4058,16 @@
             });
         }
 
-        function addSyllabusRow(subCode = '', hours = 4) {
+        function addSyllabusRow(subCode = '', hours = 4, staffId = '', pendingExternal = false, curriculumHours = null) {
             const container = document.getElementById("syllabus-rows-container");
             const div = document.createElement("div");
             div.className = "syllabus-item-form";
-            
+            const validStaffId = (staffId && appData.staffs.some(s => String(s.id) === String(staffId))) ? String(staffId) : '';
+            if (validStaffId) div.dataset.staffId = validStaffId;
+            if (subCode) div.dataset.origSubCode = String(subCode);
+            if (pendingExternal) div.dataset.pendingExternal = "true";
+            if (curriculumHours) div.dataset.curriculumHours = String(curriculumHours);
+
             const level = document.getElementById("class-level").value;
             const semInt = parseInt(document.getElementById("class-semester").value) || 1;
             const targetSemesterName = getSubjectSemesterName(level, semInt);
@@ -4013,7 +4087,7 @@
             }
 
             div.innerHTML = `
-                <select class="syllabus-sub-select" required onchange="calculateSyllabusTotalHours()">
+                <select class="syllabus-sub-select" required onchange="calculateSyllabusTotalHours(); delete this.closest('.syllabus-item-form').dataset.curriculumHours;">
                     ${options}
                 </select>
                 <input type="number" class="syllabus-hours-input" required min="1" max="12" value="${hours}" onchange="calculateSyllabusTotalHours()" oninput="calculateSyllabusTotalHours()">
@@ -4099,31 +4173,14 @@
             const editMode = document.getElementById("class-edit-mode") ? document.getElementById("class-edit-mode").value === "true" : false;
             const oldName = document.getElementById("class-old-name") ? document.getElementById("class-old-name").value : '';
             if (!inchSelect) return;
-            inchSelect.innerHTML = '';
-            
-            const deptStaff = appData.staffs.filter(s => s.department === dept);
-            if (deptStaff.length === 0) {
-                const opt = document.createElement("option");
-                opt.value = "";
-                opt.innerText = "No staff available in this department";
-                inchSelect.appendChild(opt);
-                return;
-            }
+            inchSelect.innerHTML = '<option value="">-- No Class Incharge (Optional) --</option>';
 
-            // Filter out staff who are already assigned as class incharge for another class
+            const deptStaff = appData.staffs.filter(s => s.department === dept);
             const availableStaff = deptStaff.filter(s => {
                 const isAlreadyIncharge = appData.classes.some(c => c.incharge === s.id && c.name !== (editMode ? oldName : ''));
                 return !isAlreadyIncharge;
             });
 
-            if (availableStaff.length === 0) {
-                const opt = document.createElement("option");
-                opt.value = "";
-                opt.innerText = "All staff in this department are already Class Incharges! Please add a new staff in Staff Directory.";
-                inchSelect.appendChild(opt);
-                return;
-            }
-            
             availableStaff.forEach(s => {
                 const opt = document.createElement("option");
                 opt.value = s.id;
@@ -4169,7 +4226,13 @@
                 
                 const targetSyllabus = currentSemesterMode === "odd" ? (cl.syllabus || []) : (cl.even_syllabus || []);
                 targetSyllabus.forEach(item => {
-                    addSyllabusRow(item.subject_code, item.hours);
+                    addSyllabusRow(
+                        item.subject_code,
+                        item.hours,
+                        item.staff_id || '',
+                        Boolean(item.pending_external),
+                        item.curriculum_hours || item.hours
+                    );
                 });
                 
                 if (targetSyllabus.length === 0) {
@@ -4241,89 +4304,85 @@
             const oldName = document.getElementById("class-old-name").value;
             const applyToAll = document.getElementById("class-apply-all-sections") ? document.getElementById("class-apply-all-sections").checked : false;
 
-            // Gather syllabus data
+            // Gather syllabus data (supports multiple split-staff rows for the same subject code without blocking edits)
             const syllabus = [];
             const rows = document.querySelectorAll(".syllabus-item-form");
             let totalHours = 0;
-            let hasDuplicates = false;
-            let hasLabError = false;
-            const codesSeen = new Set();
+            const labHoursByCode = {};
+            const totalHoursByCode = {};
 
-            // Find old syllabus to preserve teachers
-            let oldSyllabus = [];
-            if (editMode) {
-                const cl = appData.classes.find(c => c.name === oldName);
-                if (cl) {
-                    oldSyllabus = currentSemesterMode === "odd" ? (cl.syllabus || []) : (cl.even_syllabus || []);
-                }
-            }
-
-            const duplicateCodes = [];
+            const rowEntries = [];
             rows.forEach(row => {
                 const code = row.querySelector(".syllabus-sub-select").value;
                 if (!code) return; // Skip blank rows
                 const hours = parseInt(row.querySelector(".syllabus-hours-input").value) || 0;
-                
-                if (codesSeen.has(code)) {
-                    duplicateCodes.push(code);
-                }
-                codesSeen.add(code);
-                
-                // Lab Hour constraints verification
+                const sameSubAsLoaded = (row.dataset.origSubCode || "") === code;
+                const preservedStaff = sameSubAsLoaded ? (row.dataset.staffId || "") : "";
+                const staffId = (preservedStaff && preservedStaff !== "ST_DUMMY") ? preservedStaff : null;
+
                 const subInfo = appData.subjects.find(s => s.code === code);
-                if (subInfo && subInfo.type === "Lab" && (hours !== 2 && hours !== 3 && hours !== 4 && hours !== 5 && hours !== 6)) {
-                    alert(`Validation Error: '${subInfo.name}' (${code}) is a Lab. Labs must be allocated exactly 2, 3, 4, 5, or 6 hours!`);
-                    hasLabError = true;
+                if (subInfo && subInfo.type === "Lab") {
+                    labHoursByCode[code] = (labHoursByCode[code] || 0) + hours;
                 }
+                totalHoursByCode[code] = (totalHoursByCode[code] || 0) + hours;
 
-                // Preserve staff_id if matching subject code exists in old syllabus
-                const matchedOld = oldSyllabus.find(item => item.subject_code === code);
-                const staffId = matchedOld ? matchedOld.staff_id : null;
-
-                syllabus.push({
-                    subject_code: code,
-                    hours: hours,
-                    staff_id: staffId,
-                    curriculum_hours: hours
-                });
+                const isPending = !staffId && (
+                    (sameSubAsLoaded && row.dataset.pendingExternal === "true") ||
+                    (subInfo && (subInfo.department || "").toLowerCase() !== (dept || "").toLowerCase())
+                );
+                rowEntries.push({ code, hours, staffId, isPending });
                 totalHours += hours;
             });
 
-            if (hasLabError) return;
-
-            if (duplicateCodes.length > 0) {
-                const dupNames = [...new Set(duplicateCodes)].map(c => {
-                    const s = appData.subjects.find(sub => sub.code === c);
-                    return s ? `'${s.name}' (${c})` : c;
-                });
-                alert(`Cannot allocate duplicate subjects in a syllabus!\n\nDuplicate subject(s) detected:\n• ${dupNames.join("\n• ")}\n\nPlease combine their hours into a single row.`);
-                return;
+            // Validate Lab total hours across split rows
+            for (const [code, labTot] of Object.entries(labHoursByCode)) {
+                if (labTot !== 2 && labTot !== 3 && labTot !== 4 && labTot !== 5 && labTot !== 6) {
+                    const subInfo = appData.subjects.find(s => s.code === code);
+                    alert(`Validation Error: '${subInfo ? subInfo.name : code}' (${code}) is a Lab. Total Lab hours must equal 2, 3, 4, 5, or 6 hours (currently ${labTot}h)!`);
+                    return;
+                }
             }
+
+            rowEntries.forEach(entry => {
+                const itemObj = {
+                    subject_code: entry.code,
+                    hours: entry.hours,
+                    staff_id: entry.staffId,
+                    curriculum_hours: totalHoursByCode[entry.code] || entry.hours
+                };
+                if (entry.isPending) {
+                    itemObj.pending_external = true;
+                }
+                syllabus.push(itemObj);
+            });
 
             if (totalHours > 30) {
                 alert(`Warning: The weekly timetable has exactly 30 periods.\n\nYour current syllabus total is ${totalHours} hours (exceeds the 30-period limit by +${totalHours - 30}h).\n\nPlease reduce hours so the total equals 30.`);
                 return;
             }
 
-            // Incharge validation
-            const staffObj = appData.staffs.find(s => s.id === incharge);
-            if (!staffObj) {
-                alert("Validation Error: Please select a valid class incharge!");
-                return;
-            }
+            // Optional Incharge validation (only validate when an incharge is selected)
+            if (incharge) {
+                const staffObj = appData.staffs.find(s => s.id === incharge);
+                if (!staffObj) {
+                    alert("Validation Error: Please select a valid class incharge!");
+                    return;
+                }
 
-            const existingInchargeClass = appData.classes.find(c => c.incharge === incharge && c.name !== (editMode ? oldName : ''));
-            if (existingInchargeClass) {
-                const existingYear = Math.ceil((existingInchargeClass.semester || 1) / 2);
-                alert(`Validation Error: ${staffObj.name} (${staffObj.id}) is already the Class Incharge for class '${existingInchargeClass.name}' (${existingInchargeClass.level || 'UG'} ${existingInchargeClass.department} Year ${existingYear}). Each class section must have a unique Class Incharge!`);
-                return;
-            }
-            const staffSubjects = staffObj.subjects || [];
-            const syllabusCodes = syllabus.map(item => item.subject_code);
-            const teachesSyllabusSubject = syllabusCodes.some(code => staffSubjects.includes(code));
-            if (!teachesSyllabusSubject && syllabusCodes.length > 0) {
-                alert(`Validation Error: The class incharge (${staffObj.name}) must teach at least one subject from this class's syllabus!`);
-                return;
+                const existingInchargeClass = appData.classes.find(c => c.incharge === incharge && c.name !== (editMode ? oldName : ''));
+                if (existingInchargeClass) {
+                    const existingYear = Math.ceil((existingInchargeClass.semester || 1) / 2);
+                    alert(`Validation Error: ${staffObj.name} (${staffObj.id}) is already the Class Incharge for class '${existingInchargeClass.name}' (${existingInchargeClass.level || 'UG'} ${existingInchargeClass.department} Year ${existingYear}). Each class section must have a unique Class Incharge!`);
+                    return;
+                }
+                const staffSubjects = staffObj.subjects || [];
+                const syllabusCodes = syllabus.map(item => item.subject_code);
+                const teachesSyllabusSubject = syllabusCodes.some(code => staffSubjects.includes(code)) ||
+                    syllabus.some(item => String(item.staff_id) === String(incharge));
+                if (!teachesSyllabusSubject && syllabusCodes.length > 0) {
+                    alert(`Validation Error: The class incharge (${staffObj.name}) must teach at least one subject from this class's syllabus!`);
+                    return;
+                }
             }
 
             // Map semester input val to base odd semester
@@ -4410,7 +4469,22 @@
 
         let currentPinMode = 'class';
 
-        function setPinMode(mode) {
+        function cancelFixedSlotEdit() {
+            const editEl = document.getElementById("fixed-edit-id");
+            if (editEl) editEl.value = "";
+            const cancelBtn = document.getElementById("btn-cancel-fixed-edit");
+            if (cancelBtn) cancelBtn.style.display = "none";
+            setPinMode(currentPinMode, true);
+        }
+
+        function setPinMode(mode, skipCancel = false) {
+            if (!skipCancel && mode !== currentPinMode) {
+                const editEl = document.getElementById("fixed-edit-id");
+                if (editEl && editEl.value) editEl.value = "";
+                const cancelBtn = document.getElementById("btn-cancel-fixed-edit");
+                if (cancelBtn) cancelBtn.style.display = "none";
+            }
+            const isEditing = Boolean(document.getElementById("fixed-edit-id")?.value);
             currentPinMode = mode;
             const btnClass = document.getElementById("btn-pin-mode-class");
             const btnStaff = document.getElementById("btn-pin-mode-staff");
@@ -4430,9 +4504,9 @@
                 btnStaff.style.borderColor = "";
                 secClass.style.display = "grid";
                 secStaff.style.display = "none";
-                if (headerTitle) headerTitle.innerHTML = '<i class="fa-solid fa-lock"></i> Lock Class Subject Slot';
+                if (headerTitle) headerTitle.innerHTML = isEditing ? '<i class="fa-solid fa-pen-to-square"></i> Edit Class Subject Slot' : '<i class="fa-solid fa-lock"></i> Lock Class Subject Slot';
                 if (btnSubmit) {
-                    btnSubmit.innerHTML = '<i class="fa-solid fa-lock"></i> Lock Class Slot';
+                    btnSubmit.innerHTML = isEditing ? '<i class="fa-solid fa-floppy-disk"></i> Update Class Slot' : '<i class="fa-solid fa-lock"></i> Lock Class Slot';
                     btnSubmit.style.background = "var(--primary-color)";
                     btnSubmit.style.borderColor = "var(--primary-color)";
                 }
@@ -4448,9 +4522,9 @@
                 btnClass.style.borderColor = "";
                 secClass.style.display = "none";
                 secStaff.style.display = "grid";
-                if (headerTitle) headerTitle.innerHTML = '<i class="fa-solid fa-user-lock"></i> Lock Faculty / Staff Slot';
+                if (headerTitle) headerTitle.innerHTML = isEditing ? '<i class="fa-solid fa-pen-to-square"></i> Edit Faculty / Staff Slot' : '<i class="fa-solid fa-user-lock"></i> Lock Faculty / Staff Slot';
                 if (btnSubmit) {
-                    btnSubmit.innerHTML = '<i class="fa-solid fa-lock"></i> Lock Staff Slot';
+                    btnSubmit.innerHTML = isEditing ? '<i class="fa-solid fa-floppy-disk"></i> Update Staff Slot' : '<i class="fa-solid fa-lock"></i> Lock Staff Slot';
                     btnSubmit.style.background = "#7c3aed";
                     btnSubmit.style.borderColor = "#7c3aed";
                 }
@@ -4856,18 +4930,136 @@
                     <td><span class="badge badge-green"><i class="fa-solid fa-calendar-day"></i> ${dayStr}</span></td>
                     <td><span class="badge badge-green"><i class="fa-solid fa-clock"></i> ${periodStr}</span></td>
                     <td style="text-align:center;">
-                        <button class="btn-icon btn-delete" onclick="deleteFixedSlot('${fs.id}')" title="Unlock Slot"><i class="fa-solid fa-trash"></i></button>
+                        <div class="action-btns" style="justify-content:center;">
+                            <button class="btn-icon btn-edit" onclick="editFixedSlot('${fs.id}')" title="Edit Slot"><i class="fa-solid fa-pen"></i></button>
+                            <button class="btn-icon btn-delete" onclick="deleteFixedSlot('${fs.id}')" title="Unlock Slot"><i class="fa-solid fa-trash"></i></button>
+                        </div>
                     </td>
                 `;
                 tbody.appendChild(tr);
             });
         }
 
-        function findStaffCollision(staffId, term, day, period, targetClassName = '') {
+        function getTargetClassNamesForPin(classVal) {
+            if (!classVal || classVal === 'ALL') return [];
+            if (classVal.startsWith("ALL:")) {
+                const parts = classVal.split(":");
+                const level = parts[1];
+                const dept = parts[2];
+                const yr = parseInt(parts[3]);
+                return (appData.classes || [])
+                    .filter(c => (c.level || 'UG') === level && c.department === dept && Math.ceil((c.semester || 1) / 2) === yr)
+                    .map(c => c.name);
+            }
+            return [classVal];
+        }
+
+        function validateFixedSlotSubjectHours(classVal, subjectCode, term, ignoreId = "") {
+            if (!classVal || classVal === 'ALL' || !subjectCode || subjectCode === 'ALL') return null;
+            const targetClasses = getTargetClassNamesForPin(classVal);
+            const termsToCheck = (term === 'all') ? ['odd', 'even'] : [term];
+            const subObj = (appData.subjects || []).find(s => s.code === subjectCode);
+            const subName = subObj ? subObj.name : subjectCode;
+            const fixedSlots = appData.fixed_slots || [];
+
+            for (const cName of targetClasses) {
+                const cl = (appData.classes || []).find(c => c.name === cName);
+                if (!cl) continue;
+                for (const tName of termsToCheck) {
+                    const tKey = (tName === 'even') ? 'even_syllabus' : 'syllabus';
+                    const syl = cl[tKey] || [];
+                    if (term === 'all' && syl.length === 0) continue;
+                    const allowedHours = syl
+                        .filter(it => it.subject_code === subjectCode)
+                        .reduce((sum, it) => sum + (parseInt(it.hours) || 0), 0);
+                    const pinnedCount = fixedSlots.filter(fs =>
+                        fs.id !== ignoreId &&
+                        fs.class_name === cName &&
+                        fs.subject_code === subjectCode &&
+                        (fs.term === 'all' || fs.term === tName)
+                    ).length;
+                    const tLabel = (tName === 'even') ? 'Even Sem' : 'Odd Sem';
+                    if (allowedHours <= 0) {
+                        return {
+                            className: cName,
+                            subjectCode,
+                            subjectName: subName,
+                            allowedHours: 0,
+                            pinnedCount,
+                            termLabel: tLabel,
+                            message: `Subject '${subName}' (${subjectCode}) has 0 allocated hours in '${cName}' (${tLabel}) syllabus!`
+                        };
+                    }
+                    if (pinnedCount + 1 > allowedHours) {
+                        return {
+                            className: cName,
+                            subjectCode,
+                            subjectName: subName,
+                            allowedHours,
+                            pinnedCount,
+                            termLabel: tLabel,
+                            message: `Weekly hour limit exceeded for '${subName}' (${subjectCode}) in '${cName}' (${tLabel}): syllabus only allocates ${allowedHours} hour(s)/week, and ${pinnedCount} slot(s) are already pinned!`
+                        };
+                    }
+                }
+            }
+            return null;
+        }
+
+        function editFixedSlot(id) {
+            const fs = (appData.fixed_slots || []).find(f => f.id === id);
+            if (!fs) return;
+            const isStaffPin = fs.pin_type === 'staff' || (!fs.class_name && fs.staff_id);
+            const editEl = document.getElementById("fixed-edit-id");
+            if (editEl) editEl.value = id;
+            const cancelBtn = document.getElementById("btn-cancel-fixed-edit");
+            if (cancelBtn) cancelBtn.style.display = "inline-flex";
+
+            if (isStaffPin) {
+                setPinMode('staff', true);
+                const staffSel = document.getElementById("fixed-staff-select");
+                const termSel = document.getElementById("fixed-staff-term-select");
+                const clsSel = document.getElementById("fixed-staff-class-select");
+                const subSel = document.getElementById("fixed-staff-subject-select");
+                const daySel = document.getElementById("fixed-staff-day-select");
+                const perSel = document.getElementById("fixed-staff-period-select");
+                if (staffSel) staffSel.value = String(fs.staff_id || '');
+                if (termSel) termSel.value = fs.term || 'odd';
+                populateStaffClassesAndSubjects();
+                if (clsSel) clsSel.value = fs.class_name || 'ALL';
+                populateStaffSubjectsForClass();
+                if (subSel) subSel.value = fs.subject_code || 'ALL';
+                if (daySel) daySel.value = String(fs.day);
+                if (perSel) perSel.value = String(fs.period);
+                checkStaffSlotCollisionLive();
+            } else {
+                setPinMode('class', true);
+                const clsSel = document.getElementById("fixed-class-select");
+                const termSel = document.getElementById("fixed-term-select");
+                const subSel = document.getElementById("fixed-subject-select");
+                const stfSel = document.getElementById("fixed-class-staff-select");
+                const daySel = document.getElementById("fixed-day-select");
+                const perSel = document.getElementById("fixed-period-select");
+                if (clsSel) clsSel.value = fs.class_name || '';
+                if (termSel) termSel.value = fs.term || 'odd';
+                populateFixedSubjectDropdown();
+                if (subSel) subSel.value = fs.subject_code || '';
+                populateFixedStaffDropdownForClass();
+                if (stfSel) stfSel.value = fs.staff_id ? String(fs.staff_id) : '';
+                if (daySel) daySel.value = String(fs.day);
+                if (perSel) perSel.value = String(fs.period);
+                checkClassSlotCollisionLive();
+            }
+            const formEl = document.getElementById("form-fixed-slot");
+            if (formEl) formEl.scrollIntoView({ behavior: "smooth", block: "center" });
+        }
+
+        function findStaffCollision(staffId, term, day, period, targetClassName = '', ignoreId = '') {
             if (!staffId || day === undefined || period === undefined) return null;
             const fixedSlots = appData.fixed_slots || [];
             
             for (let fs of fixedSlots) {
+                if (ignoreId && fs.id === ignoreId) continue;
                 if (parseInt(fs.day) !== parseInt(day) || parseInt(fs.period) !== parseInt(period)) continue;
                 
                 const termOverlap = (fs.term === 'all' || term === 'all' || fs.term === term);
@@ -4908,8 +5100,10 @@
             const staffId = document.getElementById("fixed-staff-select") ? document.getElementById("fixed-staff-select").value : '';
             const term = document.getElementById("fixed-staff-term-select") ? document.getElementById("fixed-staff-term-select").value : 'odd';
             const classVal = document.getElementById("fixed-staff-class-select") ? document.getElementById("fixed-staff-class-select").value : '';
+            const subjectCode = document.getElementById("fixed-staff-subject-select") ? document.getElementById("fixed-staff-subject-select").value : '';
             const day = document.getElementById("fixed-staff-day-select") ? parseInt(document.getElementById("fixed-staff-day-select").value) : 0;
             const period = document.getElementById("fixed-staff-period-select") ? parseInt(document.getElementById("fixed-staff-period-select").value) : 0;
+            const ignoreId = document.getElementById("fixed-edit-id") ? document.getElementById("fixed-edit-id").value : '';
 
             if (!staffId) {
                 hintEl.innerHTML = '';
@@ -4922,7 +5116,13 @@
             const periodName = periodMapName[period] || `Period ${period + 1}`;
             const termName = term === 'odd' ? 'Odd Sem' : (term === 'even' ? 'Even Sem' : 'Both Semesters');
 
-            const conflict = findStaffCollision(staffId, term, day, period, classVal);
+            const hoursErr = validateFixedSlotSubjectHours(classVal, subjectCode, term, ignoreId);
+            if (hoursErr) {
+                hintEl.innerHTML = `<span style="color:#e53e3e;"><i class="fa-solid fa-triangle-exclamation"></i> <strong>Weekly Limit Reached!</strong> ${hoursErr.message}</span>`;
+                return;
+            }
+
+            const conflict = findStaffCollision(staffId, term, day, period, classVal, ignoreId);
             if (conflict) {
                 if (conflict.isSelfDuplicate) {
                     hintEl.innerHTML = `<span style="color:#e53e3e;"><i class="fa-solid fa-triangle-exclamation"></i> <strong>Already Pinned:</strong> ${staffName} already has this slot locked on ${dayName} ${periodName} (${conflict.conflictTerm}).</span>`;
@@ -4934,23 +5134,15 @@
             }
         }
 
-        function findClassSlotCollision(classVal, term, day, period, subjectCode = '', staffVal = '') {
+        function findClassSlotCollision(classVal, term, day, period, subjectCode = '', staffVal = '', ignoreId = '') {
             if (!classVal || day === undefined || period === undefined) return null;
             const fixedSlots = appData.fixed_slots || [];
 
-            let targetClasses = [];
-            if (classVal.startsWith("ALL:")) {
-                const parts = classVal.split(":");
-                const level = parts[1];
-                const dept = parts[2];
-                const yr = parseInt(parts[3]);
-                targetClasses = (appData.classes || []).filter(c => (c.level || 'UG') === level && c.department === dept && Math.ceil((c.semester || 1) / 2) === yr).map(c => c.name);
-            } else {
-                targetClasses = [classVal];
-            }
+            let targetClasses = getTargetClassNamesForPin(classVal);
 
             for (let cName of targetClasses) {
                 for (let fs of fixedSlots) {
+                    if (ignoreId && fs.id === ignoreId) continue;
                     if (parseInt(fs.day) !== parseInt(day) || parseInt(fs.period) !== parseInt(period)) continue;
                     
                     const termOverlap = (fs.term === 'all' || term === 'all' || fs.term === term);
@@ -5008,7 +5200,7 @@
             }
 
             if (teacherId && teacherId !== 'ST_DUMMY') {
-                const staffConflict = findStaffCollision(teacherId, term, day, period, classVal);
+                const staffConflict = findStaffCollision(teacherId, term, day, period, classVal, ignoreId);
                 if (staffConflict && !staffConflict.isSelfDuplicate) {
                     const stObj = (appData.staffs || []).find(s => String(s.id) === String(teacherId));
                     const stName = stObj ? stObj.name : teacherId;
@@ -5035,6 +5227,7 @@
             const staffVal = document.getElementById("fixed-class-staff-select") ? document.getElementById("fixed-class-staff-select").value : '';
             const day = document.getElementById("fixed-day-select") ? parseInt(document.getElementById("fixed-day-select").value) : 0;
             const period = document.getElementById("fixed-period-select") ? parseInt(document.getElementById("fixed-period-select").value) : 0;
+            const ignoreId = document.getElementById("fixed-edit-id") ? document.getElementById("fixed-edit-id").value : '';
 
             if (!classVal) {
                 hintEl.innerHTML = '';
@@ -5045,7 +5238,13 @@
             const periodName = periodMapName[period] || `Period ${period + 1}`;
             const termName = term === 'odd' ? 'Odd Sem' : (term === 'even' ? 'Even Sem' : 'Both Semesters');
 
-            const conflict = findClassSlotCollision(classVal, term, day, period, subjectCode, staffVal);
+            const hoursErr = validateFixedSlotSubjectHours(classVal, subjectCode, term, ignoreId);
+            if (hoursErr) {
+                hintEl.innerHTML = `<span style="color:#e53e3e;"><i class="fa-solid fa-triangle-exclamation"></i> <strong>Weekly Limit Reached!</strong> ${hoursErr.message}</span>`;
+                return;
+            }
+
+            const conflict = findClassSlotCollision(classVal, term, day, period, subjectCode, staffVal, ignoreId);
             if (conflict) {
                 if (conflict.type === 'CLASS_COLLISION') {
                     const teacherText = conflict.staffName ? ` (taught by <strong>${conflict.staffName}</strong>)` : '';
@@ -5062,6 +5261,7 @@
         function addFixedSlot(e) {
             e.preventDefault();
             appData.fixed_slots = appData.fixed_slots || [];
+            const editId = document.getElementById("fixed-edit-id") ? document.getElementById("fixed-edit-id").value : "";
 
             if (currentPinMode === 'staff') {
                 const staffId = document.getElementById("fixed-staff-select").value;
@@ -5076,11 +5276,17 @@
                     return;
                 }
 
+                const hoursErr = validateFixedSlotSubjectHours(classVal, subjectCode, term, editId);
+                if (hoursErr) {
+                    alert(`Cannot lock slot: ${hoursErr.message}`);
+                    return;
+                }
+
                 const staffObj = (appData.staffs || []).find(s => String(s.id) === String(staffId));
                 const staffName = staffObj ? staffObj.name : staffId;
 
                 // Check for collision using findStaffCollision
-                const conflict = findStaffCollision(staffId, term, day, period, classVal);
+                const conflict = findStaffCollision(staffId, term, day, period, classVal, editId);
                 if (conflict) {
                     if (conflict.isSelfDuplicate) {
                         alert(`Faculty '${staffName}' already has this exact slot locked on ${daysMapName[day]} ${periodMapName[period]}!`);
@@ -5090,8 +5296,8 @@
                     return;
                 }
 
-                appData.fixed_slots.push({
-                    id: "fs_" + Date.now() + "_" + Math.random().toString(36).substr(2, 4),
+                const entryObj = {
+                    id: editId || ("fs_" + Date.now() + "_" + Math.random().toString(36).substr(2, 4)),
                     pin_type: 'staff',
                     staff_id: staffId,
                     class_name: classVal,
@@ -5099,7 +5305,15 @@
                     day: day,
                     period: period,
                     term: term
-                });
+                };
+
+                if (editId) {
+                    const eIdx = appData.fixed_slots.findIndex(f => f.id === editId);
+                    if (eIdx !== -1) appData.fixed_slots[eIdx] = entryObj;
+                    else appData.fixed_slots.push(entryObj);
+                } else {
+                    appData.fixed_slots.push(entryObj);
+                }
 
                 // Auto-sync class syllabus and staff assignments if specific class & subject selected
                 if (classVal !== 'ALL' && subjectCode !== 'ALL') {
@@ -5130,7 +5344,8 @@
 
                 const targetDesc = classVal === 'ALL' ? 'Any Class' : classVal;
                 const subDesc = subjectCode === 'ALL' ? 'Any Subject' : subjectCode;
-                logMessage(`Locked fixed slot for faculty ${staffName} (${targetDesc} - ${subDesc}) on ${daysMapName[day]} ${periodMapName[period]}. Remaining hours will be allocated automatically.`, "success");
+                logMessage(`${editId ? 'Updated' : 'Locked'} fixed slot for faculty ${staffName} (${targetDesc} - ${subDesc}) on ${daysMapName[day]} ${periodMapName[period]}.`, "success");
+                if (editId) cancelFixedSlotEdit();
                 renderFixedSlotsTable();
                 saveConfig();
                 checkStaffSlotCollisionLive();
@@ -5150,8 +5365,19 @@
                     return;
                 }
 
+                if (editId && classVal.startsWith("ALL:")) {
+                    alert("Please select a specific class when updating an existing fixed slot (not 'All Sections').");
+                    return;
+                }
+
+                const hoursErr = validateFixedSlotSubjectHours(classVal, subjectCode, term, editId);
+                if (hoursErr) {
+                    alert(`Cannot lock slot: ${hoursErr.message}`);
+                    return;
+                }
+
                 // Check for collision using findClassSlotCollision
-                const conflict = findClassSlotCollision(classVal, term, day, period, subjectCode, staffVal);
+                const conflict = findClassSlotCollision(classVal, term, day, period, subjectCode, staffVal, editId);
                 if (conflict) {
                     const dayName = daysMapName[day] || `Day ${day}`;
                     const periodName = periodMapName[period] || `Period ${period + 1}`;
@@ -5164,16 +5390,31 @@
                     return;
                 }
 
-                let targetClasses = [];
-                if (classVal.startsWith("ALL:")) {
-                    const parts = classVal.split(":");
-                    const level = parts[1];
-                    const dept = parts[2];
-                    const yr = parseInt(parts[3]);
-                    targetClasses = (appData.classes || []).filter(c => (c.level || 'UG') === level && c.department === dept && Math.ceil((c.semester || 1) / 2) === yr).map(c => c.name);
-                } else {
-                    targetClasses = [classVal];
+                if (editId) {
+                    const updatedObj = {
+                        id: editId,
+                        pin_type: 'class',
+                        class_name: classVal,
+                        subject_code: subjectCode,
+                        staff_id: staffVal || null,
+                        day,
+                        period,
+                        term
+                    };
+                    const eIdx = appData.fixed_slots.findIndex(f => f.id === editId);
+                    if (eIdx !== -1) appData.fixed_slots[eIdx] = updatedObj;
+                    else appData.fixed_slots.push(updatedObj);
+
+                    logMessage(`Updated fixed slot for ${classVal} - ${subjectCode} on ${daysMapName[day]} ${periodMapName[period]}.`, "success");
+                    cancelFixedSlotEdit();
+                    renderFixedSlotsTable();
+                    saveConfig();
+                    checkClassSlotCollisionLive();
+                    checkStaffSlotCollisionLive();
+                    return;
                 }
+
+                let targetClasses = getTargetClassNamesForPin(classVal);
 
                 let addedCount = 0;
                 targetClasses.forEach(cName => {
@@ -5946,12 +6187,45 @@
         // SMART AUTO-IMPORT (CURRICULUM PHOTOS + WORKLOAD EXCEL)
         // ==============================================================================
         let smartImportPreviewData = null;
+        let smartImportPhotosOnly = false;
+        let smartImportExtractedCodes = new Set();
+
+        function siEscAttr(val) {
+            return String(val ?? '')
+                .replace(/&/g, '&amp;')
+                .replace(/"/g, '&quot;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;');
+        }
+
+        function resetSmartImportInputs() {
+            const ids = [
+                "si-dept-name", "si-excel-file", "si-photo-ug1", "si-photo-ug2",
+                "si-photo-ug3", "si-photo-pg1", "si-photo-pg2", "si-photos-bulk",
+                "si-bulk-dept-input"
+            ];
+            ids.forEach(id => {
+                const el = document.getElementById(id);
+                if (el) el.value = "";
+            });
+            smartImportPreviewData = null;
+            smartImportPhotosOnly = false;
+            smartImportExtractedCodes = new Set();
+            const errBox = document.getElementById("si-error-box");
+            if (errBox) errBox.style.display = "none";
+            const warnBox = document.getElementById("si-warnings-box");
+            if (warnBox) warnBox.style.display = "none";
+            ["si-preview-classes", "si-preview-subjects", "si-preview-staffs", "si-summary-bar"].forEach(id => {
+                const el = document.getElementById(id);
+                if (el) el.innerHTML = "";
+            });
+        }
 
         function openSmartImportModal() {
             const modal = document.getElementById("modal-smart-import");
             if (!modal) return;
+            resetSmartImportInputs();
             backToSmartImportStep1();
-            document.getElementById("si-error-box").style.display = "none";
             modal.classList.add("active");
         }
 
@@ -5978,16 +6252,31 @@
             const term = document.getElementById("si-term").value || "even";
             const mode = document.getElementById("si-mode").value || "replace_dept";
             const excelInput = document.getElementById("si-excel-file");
+            const bulkPhotos = document.getElementById("si-photos-bulk");
             const errBox = document.getElementById("si-error-box");
             errBox.style.display = "none";
 
-            if (!dept) {
-                errBox.innerText = "Please enter a Department Name.";
+            const hasExcel = !!(excelInput.files && excelInput.files[0]);
+            const photoFields = [
+                ["photo_ug_1", "si-photo-ug1"],
+                ["photo_ug_2", "si-photo-ug2"],
+                ["photo_ug_3", "si-photo-ug3"],
+                ["photo_pg_1", "si-photo-pg1"],
+                ["photo_pg_2", "si-photo-pg2"]
+            ];
+            let hasAnyPhoto = !!(bulkPhotos && bulkPhotos.files && bulkPhotos.files.length > 0);
+            photoFields.forEach(([, id]) => {
+                const el = document.getElementById(id);
+                if (el && el.files && el.files[0]) hasAnyPhoto = true;
+            });
+
+            if (!hasExcel && !hasAnyPhoto) {
+                errBox.innerText = "Please upload at least one Curriculum Photo or a Workload Excel sheet (.xls/.xlsx).";
                 errBox.style.display = "block";
                 return;
             }
-            if (!excelInput.files || !excelInput.files[0]) {
-                errBox.innerText = "Please upload the Workload Excel sheet (.xls or .xlsx).";
+            if (hasExcel && !dept) {
+                errBox.innerText = "Please enter a Department Name when uploading a Workload Excel file.";
                 errBox.style.display = "block";
                 return;
             }
@@ -5996,21 +6285,19 @@
             fd.append("department", dept);
             fd.append("term", term);
             fd.append("mode", mode);
-            fd.append("excel_file", excelInput.files[0]);
+            if (hasExcel) fd.append("excel_file", excelInput.files[0]);
             const geminiKey = (document.getElementById("si-gemini-key").value || "").trim();
             if (geminiKey) fd.append("gemini_api_key", geminiKey);
 
-            const photoFields = [
-                ["photo_ug_1", "si-photo-ug1"],
-                ["photo_ug_2", "si-photo-ug2"],
-                ["photo_ug_3", "si-photo-ug3"],
-                ["photo_pg_1", "si-photo-pg1"],
-                ["photo_pg_2", "si-photo-pg2"]
-            ];
             photoFields.forEach(([key, id]) => {
                 const el = document.getElementById(id);
                 if (el && el.files && el.files[0]) fd.append(key, el.files[0]);
             });
+            if (bulkPhotos && bulkPhotos.files) {
+                for (let i = 0; i < bulkPhotos.files.length; i++) {
+                    fd.append("photos_bulk", bulkPhotos.files[i]);
+                }
+            }
 
             const scanBtn = document.getElementById("si-scan-btn");
             const origHtml = scanBtn.innerHTML;
@@ -6028,6 +6315,8 @@
                         return;
                     }
                     smartImportPreviewData = resp.data;
+                    smartImportPhotosOnly = !!resp.photos_only;
+                    smartImportExtractedCodes = new Set((resp.extracted_subjects || []).map(s => s.code));
                     renderSmartImportPreview(resp);
                     document.getElementById("smart-import-step1").style.display = "none";
                     document.getElementById("smart-import-step2").style.display = "block";
@@ -6040,21 +6329,44 @@
                 });
         }
 
+        function refreshSmartImportDatalist() {
+            const dl = document.getElementById("si-dept-datalist");
+            if (!dl || !smartImportPreviewData) return;
+            const deptSet = new Set(appData.departments || []);
+            (smartImportPreviewData.departments || []).forEach(x => { if (x) deptSet.add(x); });
+            (smartImportPreviewData.subjects || []).forEach(s => { if (s.department) deptSet.add(s.department); });
+            dl.innerHTML = Array.from(deptSet).sort().map(d => `<option value="${siEscAttr(d)}"></option>`).join("");
+        }
+
         function renderSmartImportPreview(resp) {
             const d = resp.data;
             const summary = resp.summary || {};
+            const extractedList = resp.extracted_subjects || [];
+
+            refreshSmartImportDatalist();
+
             document.getElementById("si-summary-bar").innerHTML = `
-                <span class="badge badge-cyan">Department: ${summary.department || ''}</span>
-                <span class="badge badge-green">Staffs: ${d.staffs.length}</span>
-                <span class="badge badge-green">Subjects: ${d.subjects.length}</span>
-                <span class="badge badge-green">Classes: ${d.classes.length}</span>
+                ${summary.department ? `<span class="badge badge-cyan">Default Dept: ${siEscAttr(summary.department)}</span>` : '<span class="badge badge-cyan">Photo Subject Extraction Mode</span>'}
+                <span class="badge badge-green">Extracted Subjects: ${extractedList.length}</span>
+                ${!resp.photos_only ? `<span class="badge badge-green">Staffs: ${d.staffs.length}</span><span class="badge badge-green">Classes: ${d.classes.length}</span>` : ''}
             `;
+
+            const clsTabBtn = document.getElementById("si-tab-classes-btn");
+            const stTabBtn = document.getElementById("si-tab-staffs-btn");
+            const subTabBtn = document.getElementById("si-tab-subjects-btn");
+            if (resp.photos_only) {
+                if (clsTabBtn) clsTabBtn.style.display = "none";
+                if (stTabBtn) stTabBtn.style.display = "none";
+            } else {
+                if (clsTabBtn) clsTabBtn.style.display = "inline-flex";
+                if (stTabBtn) stTabBtn.style.display = "inline-flex";
+            }
 
             const warnBox = document.getElementById("si-warnings-box");
             if (resp.warnings && resp.warnings.length > 0) {
                 warnBox.style.display = "block";
                 warnBox.innerHTML = `<strong><i class="fa-solid fa-triangle-exclamation"></i> Notes (${resp.warnings.length}):</strong><ul style="margin:4px 0 0 1.2rem;">` +
-                    resp.warnings.map(w => `<li>${w}</li>`).join("") + `</ul>`;
+                    resp.warnings.map(w => `<li>${siEscAttr(w)}</li>`).join("") + `</ul>`;
             } else {
                 warnBox.style.display = "none";
             }
@@ -6074,9 +6386,9 @@
                     const sub = subMap[it.subject_code] || {};
                     const stName = it.staff_id ? (staffMap[String(it.staff_id)] || it.staff_id) : '<span style="color:#b45309; font-style:italic;">Pending Dept</span>';
                     return `<tr>
-                        <td style="padding:4px 8px;"><code>${it.subject_code}</code></td>
-                        <td style="padding:4px 8px;">${sub.name || ''}</td>
-                        <td style="padding:4px 8px;">${sub.type || 'Theory'}</td>
+                        <td style="padding:4px 8px;"><code>${siEscAttr(it.subject_code)}</code></td>
+                        <td style="padding:4px 8px;">${siEscAttr(sub.name || '')}</td>
+                        <td style="padding:4px 8px;">${siEscAttr(sub.type || 'Theory')}</td>
                         <td style="padding:4px 8px;"><strong>${it.hours}h</strong></td>
                         <td style="padding:4px 8px;">${stName}</td>
                     </tr>`;
@@ -6084,8 +6396,8 @@
                 return `
                     <div style="border:1px solid var(--border-color); border-radius:8px; margin-bottom:0.8rem; overflow:hidden;">
                         <div style="background:#f1f5f9; padding:0.5rem 0.8rem; display:flex; justify-content:space-between; align-items:center; font-size:0.86rem;">
-                            <div><strong>${cl.name}</strong> <span style="color:var(--text-muted);">(${cl.department})</span></div>
-                            <div>Incharge: <strong>${incName}</strong> &nbsp;|&nbsp; <span class="badge ${tot === 30 ? 'badge-green' : 'badge-cyan'}">${tot} / 30 hrs</span></div>
+                            <div><strong>${siEscAttr(cl.name)}</strong> <span style="color:var(--text-muted);">(${siEscAttr(cl.department)})</span></div>
+                            <div>Incharge: <strong>${siEscAttr(incName)}</strong> &nbsp;|&nbsp; <span class="badge ${tot === 30 ? 'badge-green' : 'badge-cyan'}">${tot} / 30 hrs</span></div>
                         </div>
                         <table style="width:100%; font-size:0.8rem; border-collapse:collapse;">${rowsHtml}</table>
                     </div>
@@ -6093,36 +6405,132 @@
             }).join("");
             document.getElementById("si-preview-classes").innerHTML = clsHtml;
 
-            // Editable Subjects panel
-            let subHtml = `<table style="width:100%; font-size:0.82rem;"><thead><tr><th>Code</th><th>Subject Name</th><th>Type</th><th>Department</th><th>Semester</th></tr></thead><tbody>`;
-            d.subjects.forEach((s, idx) => {
-                subHtml += `<tr>
-                    <td><input type="text" value="${s.code}" onchange="updatePreviewSubject(${idx}, 'code', this.value)" style="width:115px; padding:3px 6px; font-size:0.8rem;"></td>
-                    <td><input type="text" value="${s.name}" onchange="updatePreviewSubject(${idx}, 'name', this.value)" style="width:230px; padding:3px 6px; font-size:0.8rem;"></td>
-                    <td><select onchange="updatePreviewSubject(${idx}, 'type', this.value)" style="padding:3px; font-size:0.8rem;">
-                        <option value="Theory" ${s.type === 'Theory' ? 'selected' : ''}>Theory</option>
-                        <option value="Lab" ${s.type === 'Lab' ? 'selected' : ''}>Lab</option>
-                        <option value="Project" ${s.type === 'Project' ? 'selected' : ''}>Project</option>
-                    </select></td>
-                    <td><input type="text" value="${s.department}" onchange="updatePreviewSubject(${idx}, 'department', this.value)" style="width:130px; padding:3px 6px; font-size:0.8rem;"></td>
-                    <td>${s.semester || ''}</td>
-                </tr>`;
-            });
-            subHtml += `</tbody></table>`;
-            document.getElementById("si-preview-subjects").innerHTML = subHtml;
+            // Editable Subjects panel (asks department per subject & auto-creates new departments!)
+            renderSmartImportSubjectsPanel();
 
             // Editable Staffs panel
             let stHtml = `<table style="width:100%; font-size:0.82rem;"><thead><tr><th>ID</th><th>Staff Name</th><th>Department</th><th>Working Hours</th></tr></thead><tbody>`;
             d.staffs.forEach((s, idx) => {
                 stHtml += `<tr>
-                    <td><strong>${s.id}</strong></td>
-                    <td><input type="text" value="${s.name}" onchange="smartImportPreviewData.staffs[${idx}].name = this.value" style="width:220px; padding:3px 6px; font-size:0.8rem;"></td>
-                    <td>${s.department}</td>
+                    <td><strong>${siEscAttr(s.id)}</strong></td>
+                    <td><input type="text" value="${siEscAttr(s.name)}" onchange="smartImportPreviewData.staffs[${idx}].name = this.value" style="width:220px; padding:3px 6px; font-size:0.8rem;"></td>
+                    <td>${siEscAttr(s.department)}</td>
                     <td><input type="number" min="1" max="40" value="${s.max_hours}" onchange="smartImportPreviewData.staffs[${idx}].max_hours = parseInt(this.value) || 20" style="width:70px; padding:3px 6px; font-size:0.8rem;"></td>
                 </tr>`;
             });
             stHtml += `</tbody></table>`;
             document.getElementById("si-preview-staffs").innerHTML = stHtml;
+
+            // If photos-only (or user didn't upload Excel), open Extracted Subjects & Departments directly!
+            if (resp.photos_only) {
+                switchSmartPreviewTab('subjects', subTabBtn);
+            } else {
+                switchSmartPreviewTab('classes', clsTabBtn);
+            }
+        }
+
+        function renderSmartImportSubjectsPanel() {
+            const container = document.getElementById("si-preview-subjects");
+            if (!container || !smartImportPreviewData) return;
+
+            const existingDeptLowers = new Set((appData.departments || []).map(x => String(x).trim().toLowerCase()));
+            // Show newly extracted subjects first; in photos-only mode focus strictly on the newly extracted ones
+            const indexedSubjects = smartImportPreviewData.subjects
+                .map((s, idx) => ({ s, idx, isNew: smartImportExtractedCodes.size === 0 || smartImportExtractedCodes.has(s.code) }))
+                .filter(entry => smartImportPhotosOnly ? entry.isNew : true);
+
+            let html = `
+                <div style="display:flex; gap:0.6rem; align-items:center; flex-wrap:wrap; background:#ecfdf5; border:1px solid #a7f3d0; border-radius:8px; padding:0.65rem 0.9rem; margin-bottom:0.8rem;">
+                    <span style="font-size:0.82rem; font-weight:700; color:#065f46;"><i class="fa-solid fa-building"></i> Quick Fill Department:</span>
+                    <input type="text" id="si-bulk-dept-input" list="si-dept-datalist" placeholder="Type department name (e.g. Computer Science)" style="flex:1; min-width:190px; padding:0.35rem 0.6rem; border:1px solid #6ee7b7; border-radius:6px; font-size:0.82rem;">
+                    <button type="button" class="btn btn-primary" onclick="bulkAssignSmartSubjectDept(false)" style="padding:0.35rem 0.7rem; font-size:0.78rem; background:#059669; border-color:#059669;">Apply to Blank Rows</button>
+                    <button type="button" class="btn btn-secondary" onclick="bulkAssignSmartSubjectDept(true)" style="padding:0.35rem 0.7rem; font-size:0.78rem;">Apply to All Shown</button>
+                </div>
+                <p style="font-size:0.78rem; color:var(--text-muted); margin-bottom:0.5rem;">
+                    <i class="fa-solid fa-circle-info"></i> Enter or pick the <strong>Department Name</strong> for each extracted subject. Any new department you type will be created automatically when you save.
+                </p>
+                <table style="width:100%; font-size:0.82rem;">
+                    <thead>
+                        <tr>
+                            <th>Code</th>
+                            <th>Subject Name</th>
+                            <th>Type</th>
+                            <th>Department Name *</th>
+                            <th>Semester</th>
+                            <th style="width:45px;">Del</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+            `;
+
+            indexedSubjects.forEach(({ s, idx }) => {
+                const deptVal = (s.department || "").trim();
+                const isMissing = !deptVal;
+                const isBrandNewDept = deptVal && !existingDeptLowers.has(deptVal.toLowerCase());
+                html += `
+                    <tr style="${isMissing ? 'background:#fffbeb;' : ''}">
+                        <td><input type="text" value="${siEscAttr(s.code)}" onchange="updatePreviewSubject(${idx}, 'code', this.value)" style="width:110px; padding:4px 6px; font-size:0.8rem;"></td>
+                        <td><input type="text" value="${siEscAttr(s.name)}" onchange="updatePreviewSubject(${idx}, 'name', this.value)" style="width:210px; padding:4px 6px; font-size:0.8rem;"></td>
+                        <td><select onchange="updatePreviewSubject(${idx}, 'type', this.value)" style="padding:4px; font-size:0.8rem;">
+                            <option value="Theory" ${s.type === 'Theory' ? 'selected' : ''}>Theory</option>
+                            <option value="Lab" ${s.type === 'Lab' ? 'selected' : ''}>Lab</option>
+                            <option value="Project" ${s.type === 'Project' ? 'selected' : ''}>Project</option>
+                        </select></td>
+                        <td>
+                            <div style="display:flex; align-items:center; gap:4px;">
+                                <input type="text" class="si-subj-dept-input" list="si-dept-datalist" data-sub-idx="${idx}"
+                                    value="${siEscAttr(deptVal)}" placeholder="Type department..."
+                                    oninput="updatePreviewSubjectDeptInline(${idx}, this)"
+                                    style="width:145px; padding:4px 6px; font-size:0.8rem; border:1px solid ${isMissing ? '#dc2626' : '#cbd5e1'}; border-radius:5px;">
+                                ${isBrandNewDept ? '<span class="badge badge-green" style="font-size:0.68rem;">+New</span>' : (isMissing ? '<span class="badge badge-red" style="font-size:0.68rem;">Required</span>' : '')}
+                            </div>
+                        </td>
+                        <td style="font-size:0.78rem;">${siEscAttr(s.semester || '')}</td>
+                        <td style="text-align:center;">
+                            <button type="button" class="btn-icon btn-delete" onclick="removePreviewSubject(${idx})" title="Remove row" style="padding:3px 6px;"><i class="fa-solid fa-xmark"></i></button>
+                        </td>
+                    </tr>
+                `;
+            });
+
+            html += `</tbody></table>`;
+            container.innerHTML = html;
+        }
+
+        function updatePreviewSubjectDeptInline(idx, inputEl) {
+            if (!smartImportPreviewData || !smartImportPreviewData.subjects[idx]) return;
+            const val = inputEl.value.trim();
+            smartImportPreviewData.subjects[idx].department = val;
+            refreshSmartImportDatalist();
+            // Update border without losing focus
+            inputEl.style.borderColor = val ? '#cbd5e1' : '#dc2626';
+            const tr = inputEl.closest('tr');
+            if (tr) tr.style.background = val ? '' : '#fffbeb';
+        }
+
+        function bulkAssignSmartSubjectDept(overwriteExisting) {
+            const deptVal = (document.getElementById("si-bulk-dept-input")?.value || "").trim();
+            if (!deptVal) {
+                alert("Please type a department name in the Quick Fill box first.");
+                return;
+            }
+            if (!smartImportPreviewData) return;
+            smartImportPreviewData.subjects.forEach(s => {
+                const isTarget = smartImportPhotosOnly ? smartImportExtractedCodes.has(s.code) : true;
+                if (!isTarget) return;
+                if (overwriteExisting || !(s.department || "").trim()) {
+                    s.department = deptVal;
+                }
+            });
+            refreshSmartImportDatalist();
+            renderSmartImportSubjectsPanel();
+        }
+
+        function removePreviewSubject(idx) {
+            if (!smartImportPreviewData) return;
+            const removed = smartImportPreviewData.subjects.splice(idx, 1)[0];
+            if (removed) smartImportExtractedCodes.delete(removed.code);
+            renderSmartImportSubjectsPanel();
         }
 
         function updatePreviewSubject(idx, field, val) {
@@ -6131,6 +6539,10 @@
             smartImportPreviewData.subjects[idx][field] = val.trim();
             if (field === "code" && val.trim() && oldCode !== val.trim()) {
                 const newCode = val.trim();
+                if (smartImportExtractedCodes.has(oldCode)) {
+                    smartImportExtractedCodes.delete(oldCode);
+                    smartImportExtractedCodes.add(newCode);
+                }
                 smartImportPreviewData.staffs.forEach(st => {
                     st.subjects = (st.subjects || []).map(c => c === oldCode ? newCode : c);
                 });
@@ -6146,22 +6558,40 @@
 
         function confirmSmartImportApply() {
             if (!smartImportPreviewData) return;
+            // Verify all subjects shown in preview have a Department Name filled in
+            const missingRows = smartImportPreviewData.subjects.filter(s => {
+                const inScope = !smartImportPhotosOnly || smartImportExtractedCodes.size === 0 || smartImportExtractedCodes.has(s.code);
+                return inScope && !(s.department || "").trim();
+            });
+            if (missingRows.length > 0) {
+                switchSmartPreviewTab('subjects', document.getElementById("si-tab-subjects-btn"));
+                renderSmartImportSubjectsPanel();
+                alert(`Please enter a Department Name for all extracted subjects (${missingRows.length} missing, e.g. '${missingRows[0].name}').`);
+                const firstEmpty = Array.from(document.querySelectorAll(".si-subj-dept-input")).find(el => !el.value.trim());
+                if (firstEmpty) firstEmpty.focus();
+                return;
+            }
+
             fetch("/api/smart_import/apply", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ data: smartImportPreviewData })
+                body: JSON.stringify({ data: smartImportPreviewData, photos_only: smartImportPhotosOnly })
             })
             .then(res => res.json())
             .then(resp => {
                 if (resp.status === "SUCCESS") {
+                    const wasPhotosOnly = smartImportPhotosOnly;
+                    resetSmartImportInputs();
                     closeModal("modal-smart-import");
                     localStorage.removeItem("timetable_db");
                     fetchData(true);
-                    activeTimetable = null;
-                    document.getElementById("timetable-grid-wrapper").innerHTML = "";
-                    document.getElementById("solver-status").innerHTML = "";
-                    showToast("Smart Import saved successfully! Check Classes, Staffs & Subjects tabs.", "success");
-                    logMessage("Smart Auto-Import applied successfully from Excel & Curriculum Photos.", "success");
+                    if (!wasPhotosOnly) {
+                        activeTimetable = null;
+                        document.getElementById("timetable-grid-wrapper").innerHTML = "";
+                        document.getElementById("solver-status").innerHTML = "";
+                    }
+                    showToast("Saved! Departments and Subjects have been created and inserted.", "success");
+                    logMessage("Smart Auto-Import applied successfully (Departments & Subjects updated).", "success");
                 } else {
                     alert("Save failed: " + (resp.message || "Unknown error"));
                 }

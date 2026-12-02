@@ -99,15 +99,79 @@ def solve_timetable(data):
     staff_by_id = {s['id']: s for s in staffs}
     subject_by_code = {sub['code']: sub for sub in subjects}
     
-    # Map subject codes to eligible staff IDs based on subjects list or department match
+    # Map subject codes to eligible staff IDs: prefer teachers explicitly assigned to the code,
+    # then same-department teachers ONLY if the department pool has capacity for unchecked pending items,
+    # and otherwise fall back to ST_DUMMY ('Pending Dept') instead of impossibly overloading 1 staff.
+    explicit_by_code = {
+        sub['code']: [s['id'] for s in staffs if s['id'] != 'ST_DUMMY' and sub['code'] in s.get('subjects', [])]
+        for sub in subjects
+    }
+    dept_staff_pool = {}
+    for s in staffs:
+        if s['id'] == 'ST_DUMMY':
+            continue
+        dl = (s.get('department') or '').strip().lower()
+        if dl:
+            dept_staff_pool.setdefault(dl, []).append(s)
+
+    dept_unchecked_demand = {}
+    dept_explicit_demand = {}
+    for cl in classes:
+        for item in cl.get('syllabus', []):
+            sc = item.get('subject_code')
+            hrs = int(item.get('hours') or 0)
+            sub_obj = subject_by_code.get(sc, {})
+            dl = (sub_obj.get('department') or '').strip().lower()
+            if not dl:
+                continue
+            t_val = item.get('staff_id')
+            has_explicit_tid = bool(t_val and str(t_val) not in ('None', 'null', 'ST_DUMMY', ''))
+            if has_explicit_tid:
+                st_dept = (staff_by_id.get(str(t_val), {}).get('department') or '').strip().lower()
+                if st_dept:
+                    dept_explicit_demand[st_dept] = dept_explicit_demand.get(st_dept, 0) + hrs
+            elif explicit_by_code.get(sc):
+                for eid in explicit_by_code[sc]:
+                    st_dept = (staff_by_id.get(eid, {}).get('department') or '').strip().lower()
+                    if st_dept == dl:
+                        dept_explicit_demand[dl] = dept_explicit_demand.get(dl, 0) + hrs
+                        break
+            else:
+                dept_unchecked_demand[dl] = dept_unchecked_demand.get(dl, 0) + hrs
+
+    dept_can_absorb_unchecked = {}
+    for dl, pool in dept_staff_pool.items():
+        cap = sum(min(30, int(s.get('max_hours') or 20)) for s in pool)
+        used = dept_explicit_demand.get(dl, 0)
+        rem_needed = dept_unchecked_demand.get(dl, 0)
+        dept_can_absorb_unchecked[dl] = (rem_needed <= max(0, cap - used))
+
     subject_staff = {}
     for sub in subjects:
         code = sub['code']
-        sub_dept = sub.get('department')
-        eligible = [s['id'] for s in staffs if (code in s.get('subjects', []) or s.get('department') == sub_dept)]
+        sub_dept = (sub.get('department') or '').strip().lower()
+        explicit = explicit_by_code.get(code, [])
+        if explicit:
+            eligible = explicit
+        elif sub_dept and dept_staff_pool.get(sub_dept) and dept_can_absorb_unchecked.get(sub_dept, False):
+            eligible = [s['id'] for s in dept_staff_pool[sub_dept]]
+        else:
+            eligible = []
         if not eligible and 'ST_DUMMY' in staff_by_id:
             eligible = ['ST_DUMMY']
         subject_staff[code] = eligible
+
+    def _resolve_item_eligible_staff(item_obj, sc):
+        t_val = item_obj.get('staff_id')
+        if t_val and str(t_val) not in ('None', 'null', 'ST_DUMMY', '') and str(t_val) in staff_by_id:
+            return [str(t_val)]
+        candidates = subject_staff.get(sc, [])
+        real_candidates = [tid for tid in candidates if tid != 'ST_DUMMY']
+        if real_candidates:
+            return real_candidates
+        if item_obj.get('pending_external') and 'ST_DUMMY' in staff_by_id:
+            return ['ST_DUMMY']
+        return candidates
 
     # Decision variables: X[class, day, period, subject, staff]
     X = {}
@@ -134,14 +198,8 @@ def solve_timetable(data):
             hrs = item.get('hours', 0)
             if sub_code not in seen:
                 seen[sub_code] = []
-            if t_id and str(t_id) not in ('None', 'null', 'ST_DUMMY', ''):
-                seen[sub_code].append((str(t_id), hrs))
-            elif item.get('pending_external') and 'ST_DUMMY' in staff_by_id:
-                seen[sub_code].append(('ST_DUMMY', hrs))
-            else:
-                # Unassigned: use department fallback
-                for dep_tid in subject_staff.get(sub_code, []):
-                    seen[sub_code].append((dep_tid, hrs))
+            for tid in _resolve_item_eligible_staff(item, sub_code):
+                seen[sub_code].append((tid, hrs))
         syllabus_staff[c_name] = seen
     
     for cl in classes:
@@ -151,13 +209,7 @@ def solve_timetable(data):
             for p in periods:
                 for item in cl['syllabus']:
                     sub_code = item['subject_code']
-                    t_assigned = item.get('staff_id')
-                    if t_assigned and str(t_assigned) not in ('None', 'null', 'ST_DUMMY', ''):
-                        eligible_staff = [str(t_assigned)]
-                    elif item.get('pending_external') and 'ST_DUMMY' in staff_by_id:
-                        eligible_staff = ['ST_DUMMY']
-                    else:
-                        eligible_staff = subject_staff.get(sub_code, [])
+                    eligible_staff = _resolve_item_eligible_staff(item, sub_code)
                     for t_id in eligible_staff:
                         # Only create var if it doesn't exist yet for this (class,day,period,sub,teacher)
                         if (c_name, d, p, sub_code, t_id) not in X:
@@ -258,13 +310,7 @@ def solve_timetable(data):
                 seen_vars = set()
                 for item in cl['syllabus']:
                     sub_code = item['subject_code']
-                    t_assigned = item.get('staff_id')
-                    if t_assigned and str(t_assigned) not in ('None', 'null', 'ST_DUMMY', ''):
-                        t_list = [str(t_assigned)]
-                    elif item.get('pending_external') and 'ST_DUMMY' in staff_by_id:
-                        t_list = ['ST_DUMMY']
-                    else:
-                        t_list = subject_staff.get(sub_code, [])
+                    t_list = _resolve_item_eligible_staff(item, sub_code)
                     for t_id in t_list:
                         key = (c_name, d, p, sub_code, t_id)
                         if key in X and id(X[key]) not in seen_vars:
@@ -302,7 +348,7 @@ def solve_timetable(data):
             sub_code = item['subject_code']
             req_hours = item['hours']
             t_assigned = item.get('staff_id')
-            if t_assigned and str(t_assigned) not in ('None', 'null', 'ST_DUMMY', ''):
+            if t_assigned and str(t_assigned) not in ('None', 'null', 'ST_DUMMY', '') and str(t_assigned) in staff_by_id:
                 # Explicitly assigned teacher: enforce exact hours for this teacher
                 t_id = str(t_assigned)
                 key_cst = (c_name, sub_code, t_id)
@@ -339,7 +385,8 @@ def solve_timetable(data):
     for cl in classes:
         c_name = cl['name']
         incharge_id = cl.get('incharge')
-        if incharge_id and incharge_id != "ST_DUMMY":
+        if incharge_id and incharge_id != "ST_DUMMY" and str(incharge_id) in staff_by_id:
+            incharge_id = str(incharge_id)
             incharge_vars = []
             for item in cl['syllabus']:
                 sub_code = item['subject_code']
@@ -569,7 +616,7 @@ def solve_timetable(data):
         for item in cl['syllabus']:
             sub_code = item['subject_code']
             t_assigned = item.get('staff_id')
-            if t_assigned and str(t_assigned) not in ('None', 'null', 'ST_DUMMY', ''):
+            if t_assigned and str(t_assigned) not in ('None', 'null', 'ST_DUMMY', '') and str(t_assigned) in staff_by_id:
                 t_id = str(t_assigned)
                 if t_id not in staff_class_subjects:
                     staff_class_subjects[t_id] = set()

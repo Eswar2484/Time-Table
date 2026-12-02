@@ -687,11 +687,9 @@ def api_import_upload():
 
 @app.route('/api/smart_import/parse', methods=['POST'])
 def api_smart_import_parse():
-    """Parses uploaded department Workload Excel (.xls/.xlsx) + Curriculum Photos into an editable preview."""
+    """Parses uploaded Curriculum Photos and/or Department Workload Excel (.xls/.xlsx) into an editable preview."""
     try:
         department = (request.form.get('department') or '').strip()
-        if not department:
-            return jsonify({"status": "ERROR", "message": "Please enter a Department Name."}), 400
         term = (request.form.get('term') or 'even').strip().lower()
         if term not in ('odd', 'even'):
             term = 'even'
@@ -699,13 +697,9 @@ def api_smart_import_parse():
         gemini_api_key = (request.form.get('gemini_api_key') or '').strip() or None
 
         excel_file = request.files.get('excel_file')
-        if not excel_file or not excel_file.filename:
-            return jsonify({"status": "ERROR", "message": "Please upload the Department Workload Excel file (.xls or .xlsx)."}), 400
-
-        excel_bytes = excel_file.read()
-        excel_parsed = smart_importer.parse_workload_excel(
-            excel_bytes, excel_file.filename, department_name=department, term=term
-        )
+        has_excel = bool(excel_file and excel_file.filename)
+        if has_excel and not department:
+            return jsonify({"status": "ERROR", "message": "Please enter a Department Name when importing a Workload Excel file."}), 400
 
         # Parse curriculum images (explicit year keys + optional bulk photos)
         year_field_map = {
@@ -741,6 +735,29 @@ def api_smart_import_parse():
                 )
                 curriculum_docs.append(parsed_img)
 
+        if not has_excel and not curriculum_docs:
+            return jsonify({"status": "ERROR", "message": "Please upload at least one Curriculum Photo or a Workload Excel file (.xls/.xlsx)."}), 400
+
+        # Surface helpful error if OCR could not extract anything on non-Mac without API key
+        if curriculum_docs and all(len(d.get('groups', [])) == 0 for d in curriculum_docs):
+            engines = {d.get('engine') for d in curriculum_docs}
+            if 'no-ocr' in engines or 'unavailable' in engines:
+                return jsonify({
+                    "status": "ERROR",
+                    "message": "Photo OCR is not available on this server environment without a Gemini API Key. Please run locally on your Mac or expand 'Optional: Gemini Vision API Key' and enter a key."
+                }), 400
+            return jsonify({
+                "status": "ERROR",
+                "message": "Could not detect any subjects in the uploaded image(s). Please check that the curriculum table image is clear and readable."
+            }), 400
+
+        excel_parsed = None
+        if has_excel:
+            excel_bytes = excel_file.read()
+            excel_parsed = smart_importer.parse_workload_excel(
+                excel_bytes, excel_file.filename, department_name=department, term=term
+            )
+
         existing = load_data()
         preview = smart_importer.build_import_preview(
             existing_data=existing,
@@ -757,11 +774,12 @@ def api_smart_import_parse():
 
 @app.route('/api/smart_import/apply', methods=['POST'])
 def api_smart_import_apply():
-    """Saves the confirmed Smart Import dataset into data.json after writing a safety backup."""
+    """Saves the confirmed Smart Import dataset into data.json, auto-creating any new departments."""
     global GENERATED_TIMETABLE
     try:
         payload = request.json or {}
         new_data = payload.get('data')
+        photos_only = bool(payload.get('photos_only'))
         if not new_data or not isinstance(new_data, dict):
             return jsonify({"status": "ERROR", "message": "Missing import data payload."}), 400
         for req_k in ('departments', 'staffs', 'subjects', 'classes'):
@@ -777,13 +795,35 @@ def api_smart_import_apply():
         except Exception:
             pass
 
+        # Automatically create & normalize any missing departments typed by user for subjects/classes/staffs
+        dept_lookup = {}
+        clean_depts = []
+        for d_name in new_data.get('departments', []):
+            dn = str(d_name or '').strip()
+            if dn and dn.lower() not in dept_lookup:
+                dept_lookup[dn.lower()] = dn
+                clean_depts.append(dn)
+
+        for coll_key in ('subjects', 'classes', 'staffs'):
+            for item in new_data.get(coll_key, []):
+                dn = str(item.get('department') or '').strip()
+                if dn:
+                    if dn.lower() in dept_lookup:
+                        item['department'] = dept_lookup[dn.lower()]
+                    else:
+                        dept_lookup[dn.lower()] = dn
+                        clean_depts.append(dn)
+                        item['department'] = dn
+
+        new_data['departments'] = clean_depts
         new_data.setdefault('fixed_slots', [])
-        new_data['timetable'] = None
-        new_data['timetable_odd'] = None
-        new_data['timetable_even'] = None
-        GENERATED_TIMETABLE = None
+        if not photos_only:
+            new_data['timetable'] = None
+            new_data['timetable_odd'] = None
+            new_data['timetable_even'] = None
+            GENERATED_TIMETABLE = None
         save_data(new_data)
-        return jsonify({"status": "SUCCESS"})
+        return jsonify({"status": "SUCCESS", "departments_count": len(clean_depts)})
     except Exception as e:
         return jsonify({"status": "ERROR", "message": f"Failed to apply import: {str(e)}"}), 500
 
@@ -1477,21 +1517,64 @@ def diagnose_data_internal(data):
     sub_map = {s['code']: s for s in data.get('subjects', [])}
     staff_map = {str(s['id']): s for s in staffs}
 
+    dept_can_absorb_by_term = {}
     for term_key, term_name in [('syllabus', 'Odd Sem'), ('even_syllabus', 'Even Sem')]:
         dept_demand = {d: 0 for d in departments}
+        term_explicit_by_dept = {}
+        term_unchecked_by_dept = {}
+        for cl in classes:
+            for it in cl.get(term_key, []):
+                sc = it.get('subject_code')
+                h = int(it.get('hours') or 0)
+                sd_low = (sub_map.get(sc, {}).get('department') or '').strip().lower()
+                aid = str(it.get('staff_id'))
+                if aid in staff_map:
+                    td = (staff_map[aid].get('department') or '').strip().lower()
+                    if td:
+                        term_explicit_by_dept[td] = term_explicit_by_dept.get(td, 0) + h
+                elif any(sc in s.get('subjects', []) for s in staffs):
+                    for s in staffs:
+                        if sc in s.get('subjects', []):
+                            td = (s.get('department') or '').strip().lower()
+                            if td:
+                                term_explicit_by_dept[td] = term_explicit_by_dept.get(td, 0) + h
+                            break
+                elif sd_low:
+                    term_unchecked_by_dept[sd_low] = term_unchecked_by_dept.get(sd_low, 0) + h
+
+        dept_can_absorb = {}
+        for s in staffs:
+            dl = (s.get('department') or '').strip().lower()
+            if dl and dl not in dept_can_absorb:
+                pool = [st for st in staffs if (st.get('department') or '').strip().lower() == dl]
+                cap = sum(min(30, int(st.get('max_hours') or 20)) for st in pool)
+                dept_can_absorb[dl] = term_unchecked_by_dept.get(dl, 0) <= max(0, cap - term_explicit_by_dept.get(dl, 0))
+        dept_can_absorb_by_term[term_key] = dept_can_absorb
+
         for cl in classes:
             for item in cl.get(term_key, []):
                 sub_code = item.get('subject_code')
                 hrs = item.get('hours', 0)
                 assigned_id = str(item.get('staff_id'))
-                
+                sub = sub_map.get(sub_code, {})
+                sub_dept = (sub.get('department') or '').strip()
+                sub_dept_low = sub_dept.lower()
+                explicit_staff = [s for s in staffs if sub_code in s.get('subjects', [])]
+                dept_matched_staff = [
+                    s for s in staffs
+                    if sub_dept_low and (s.get('department') or '').strip().lower() == sub_dept_low
+                ]
+
                 if assigned_id in staff_map:
                     target_dept = staff_map[assigned_id].get('department')
+                elif explicit_staff:
+                    target_dept = explicit_staff[0].get('department') or sub_dept
+                elif dept_matched_staff and (not item.get('pending_external') or dept_can_absorb.get(sub_dept_low, False)):
+                    target_dept = dept_matched_staff[0].get('department') or sub_dept
                 elif item.get('pending_external'):
                     target_dept = 'External'
                 else:
-                    sub = sub_map.get(sub_code)
-                    target_dept = sub.get('department') if sub else cl.get('department')
+                    target_dept = sub_dept if sub else cl.get('department')
                 
                 if target_dept in dept_demand:
                     dept_demand[target_dept] += hrs
@@ -1501,7 +1584,7 @@ def diagnose_data_internal(data):
         for d in departments:
             cap = dept_capacity.get(d, 0)
             dem = dept_demand.get(d, 0)
-            has_dept_staff = any(s.get('department') == d for s in staffs)
+            has_dept_staff = any((s.get('department') or '').strip().lower() == (d or '').strip().lower() for s in staffs)
             if dem > cap:
                 deficit = dem - cap
                 if not has_dept_staff:
@@ -1523,15 +1606,23 @@ def diagnose_data_internal(data):
     for cl in classes:
         for term_key, term_name in [('syllabus', 'Odd Sem'), ('even_syllabus', 'Even Sem')]:
             syllabus = cl.get(term_key, [])
+            dept_can_absorb = dept_can_absorb_by_term.get(term_key, {})
             for item in syllabus:
                 sub_code = item.get('subject_code')
                 hrs = item.get('hours', 0)
-                eligible_staff_ids = tuple(sorted([s['id'] for s in staffs if sub_code in s.get('subjects', [])]))
+                sub_obj = sub_map.get(sub_code, {})
+                sub_dept = (sub_obj.get('department') or '').strip()
+                sub_dept_low = sub_dept.lower()
+                explicit_ids = [s['id'] for s in staffs if sub_code in s.get('subjects', [])]
+                if not explicit_ids and sub_dept_low and (not item.get('pending_external') or dept_can_absorb.get(sub_dept_low, False)):
+                    explicit_ids = [
+                        s['id'] for s in staffs
+                        if (s.get('department') or '').strip().lower() == sub_dept_low
+                    ]
+                eligible_staff_ids = tuple(sorted(explicit_ids))
                 
                 if not eligible_staff_ids:
-                    sub_obj = sub_map.get(sub_code, {})
-                    sub_dept = sub_obj.get('department', '')
-                    dept_has_staff = any(s.get('department') == sub_dept for s in staffs)
+                    dept_has_staff = any((s.get('department') or '').strip().lower() == sub_dept_low for s in staffs) if sub_dept_low else False
                     if item.get('pending_external') or (not dept_has_staff):
                         warnings.append({
                             'type': 'PENDING_EXTERNAL_STAFF',
@@ -1611,6 +1702,40 @@ def diagnose_data_internal(data):
                 'title': f"Fixed Slot Teacher Time Collision",
                 'details': f"Teacher '{t_name}' is locked to teach multiple classes ({class_list}) at the EXACT SAME TIME ({d_name} {p_name})!",
                 'solution': f"In Fixed Slots tab, unpin the overlapping slot or stagger the period slots across different times (e.g. Mon P1 for A, Mon P2 for B)."
+            })
+
+    # 7b. Fixed Slot Count vs Syllabus Weekly Hours Check
+    fs_counts = {}
+    for fs in fixed_slots:
+        c_name = fs.get('class_name')
+        sub_code = fs.get('subject_code')
+        fs_term = fs.get('term', 'all')
+        if not c_name or c_name == 'ALL' or not sub_code or sub_code == 'ALL':
+            continue
+        terms_to_check = ['odd', 'even'] if fs_term == 'all' else [fs_term]
+        for t in terms_to_check:
+            k = (c_name, sub_code, t)
+            fs_counts[k] = fs_counts.get(k, 0) + 1
+
+    class_by_name_diag = {c.get('name'): c for c in classes}
+    for (c_name, sub_code, t), cnt in fs_counts.items():
+        cl_obj = class_by_name_diag.get(c_name)
+        if not cl_obj:
+            continue
+        t_key = 'even_syllabus' if t == 'even' else 'syllabus'
+        t_label = 'Even Sem' if t == 'even' else 'Odd Sem'
+        syl_list = cl_obj.get(t_key, [])
+        # In 'all' mode or empty term syllabus, skip if that class does not run in that term
+        if not syl_list:
+            continue
+        alloc_h = sum(int(it.get('hours') or 0) for it in syl_list if it.get('subject_code') == sub_code)
+        if cnt > alloc_h:
+            sub_name = sub_map.get(sub_code, {}).get('name', sub_code)
+            issues.append({
+                'type': 'FIXED_SLOT_EXCEEDS_SYLLABUS_HOURS',
+                'title': f"Fixed Slots Exceed Weekly Hours ({c_name} - {sub_code})",
+                'details': f"Class '{c_name}' has {cnt} fixed slot(s) pinned for '{sub_name}' ({sub_code}) in {t_label}, but the syllabus only allocates {alloc_h} hour(s)/week!",
+                'solution': f"In Fixed Slots tab, edit or unlock extra pinned slots for '{sub_code}' in '{c_name}', or increase the subject hours in Class & Syllabus."
             })
 
     # 7. Class Syllabus Total Hours Check
