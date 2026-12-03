@@ -1343,9 +1343,313 @@
             justify-content: center;
             gap: 0.4rem;
         }
+
+        /* ================= WELCOME SPLASH SCREEN ================= */
+        body.welcome-open {
+            overflow: hidden;
+        }
+
+        #welcome-splash-screen {
+            position: fixed;
+            inset: 0;
+            z-index: 5000;
+            display: flex;
+            padding: clamp(1rem, 3vw, 2rem);
+            overflow-y: auto;
+            -webkit-overflow-scrolling: touch;
+            background:
+                radial-gradient(circle at 16% 18%, rgba(31, 64, 55, 0.65) 0%, transparent 48%),
+                radial-gradient(circle at 84% 84%, rgba(73, 50, 64, 0.65) 0%, transparent 50%),
+                linear-gradient(155deg, #000000 0%, #050807 50%, #070406 100%);
+            transition: opacity 0.35s ease, visibility 0.35s ease;
+        }
+
+        #welcome-splash-screen.welcome-hiding {
+            opacity: 0;
+            visibility: hidden;
+            pointer-events: none;
+        }
+
+        .welcome-card {
+            margin: auto;
+            width: 100%;
+            max-width: 780px;
+            background: linear-gradient(160deg, rgba(10, 14, 13, 0.94) 0%, rgba(12, 8, 11, 0.94) 100%);
+            border: 1px solid rgba(31, 64, 55, 0.75);
+            border-radius: 24px;
+            padding: clamp(1.5rem, 4vw, 2.75rem) clamp(1.25rem, 4vw, 2.75rem);
+            box-shadow:
+                0 28px 65px -12px rgba(0, 0, 0, 0.9),
+                0 0 42px -8px rgba(31, 64, 55, 0.4),
+                0 0 42px -8px rgba(73, 50, 64, 0.38),
+                0 0 0 1px rgba(73, 50, 64, 0.45) inset;
+            backdrop-filter: blur(18px);
+            -webkit-backdrop-filter: blur(18px);
+            text-align: center;
+            color: #f8fafc;
+            animation: welcomeFadeInUp 0.45s cubic-bezier(0.16, 1, 0.3, 1);
+        }
+
+        @keyframes welcomeFadeInUp {
+            from {
+                opacity: 0;
+                transform: translateY(16px) scale(0.985);
+            }
+            to {
+                opacity: 1;
+                transform: translateY(0) scale(1);
+            }
+        }
+
+        .welcome-crest {
+            width: 96px;
+            height: 96px;
+            margin: 0 auto 1.1rem;
+            padding: 6px;
+            border-radius: 20px;
+            background: #ffffff;
+            border: 2px solid rgba(31, 64, 55, 0.85);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            box-shadow:
+                0 12px 28px rgba(0, 0, 0, 0.75),
+                0 0 24px rgba(31, 64, 55, 0.55);
+            overflow: hidden;
+        }
+
+        .welcome-college-logo {
+            width: 100%;
+            height: 100%;
+            object-fit: contain;
+            display: block;
+        }
+
+        .welcome-college-title {
+            display: block;
+            text-align: center;
+            margin: 0 0 0.85rem;
+            font-family: 'Outfit', 'Plus Jakarta Sans', sans-serif;
+            font-size: clamp(1.42rem, 3.4vw, 2.3rem);
+            font-weight: 800;
+            line-height: 1.22;
+            letter-spacing: -0.02em;
+            color: #ffffff;
+            text-shadow: 0 2px 18px rgba(31, 64, 55, 0.55);
+        }
+
+        .welcome-divider {
+            width: 110px;
+            height: 4px;
+            margin: 0 auto 1rem;
+            border-radius: 999px;
+            background: linear-gradient(90deg, #1f4037 0%, #6ee7b7 50%, #493240 100%);
+        }
+
+        .welcome-project-name {
+            display: block;
+            text-align: center;
+            margin: 0 0 0.9rem;
+            font-family: 'Outfit', 'Plus Jakarta Sans', sans-serif;
+            font-size: clamp(1.42rem, 3.1vw, 2.05rem);
+            font-weight: 800;
+            line-height: 1.25;
+            letter-spacing: 0.01em;
+            background: linear-gradient(135deg, #a7f3d0 0%, #ffffff 52%, #e9d5ff 100%);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+        }
+
+        .welcome-author {
+            margin: 0 auto 1.35rem;
+            display: inline-flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: center;
+            gap: 0.45rem 0.65rem;
+            padding: 0.55rem 1.25rem;
+            border-radius: 999px;
+            background: linear-gradient(135deg, rgba(31, 64, 55, 0.55) 0%, rgba(73, 50, 64, 0.62) 100%);
+            border: 1px solid rgba(167, 243, 208, 0.28);
+            box-shadow: 0 8px 22px rgba(0, 0, 0, 0.45);
+            font-family: 'Outfit', 'Plus Jakarta Sans', sans-serif;
+            font-size: clamp(0.92rem, 1.7vw, 1.05rem);
+            font-weight: 600;
+            color: #e2e8f0;
+            letter-spacing: 0.02em;
+        }
+
+        .welcome-author-name {
+            color: #ffffff;
+            font-weight: 800;
+        }
+
+        .welcome-author-batch {
+            padding: 0.2rem 0.65rem;
+            border-radius: 999px;
+            background: rgba(0, 0, 0, 0.45);
+            border: 1px solid rgba(255, 255, 255, 0.16);
+            color: #a7f3d0;
+            font-weight: 700;
+            font-size: 0.9em;
+        }
+
+        .welcome-thanks-box {
+            margin: 0 auto 1.25rem;
+            max-width: 520px;
+            padding: 1.05rem 1.25rem;
+            border-radius: 16px;
+            background: linear-gradient(145deg, rgba(31, 64, 55, 0.24) 0%, rgba(73, 50, 64, 0.24) 100%);
+            border: 1px solid rgba(73, 50, 64, 0.65);
+            text-align: left;
+        }
+
+        .welcome-thanks-title {
+            margin: 0 0 0.65rem;
+            font-size: 0.84rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.08em;
+            color: #a7f3d0;
+            display: flex;
+            align-items: center;
+            gap: 0.45rem;
+        }
+
+        .welcome-thanks-list {
+            margin: 0;
+            padding: 0;
+            list-style: none;
+            display: flex;
+            flex-direction: column;
+            gap: 0.45rem;
+        }
+
+        .welcome-thanks-list li {
+            font-size: clamp(0.92rem, 1.5vw, 1rem);
+            font-weight: 500;
+            color: #f1f5f9;
+            line-height: 1.45;
+            padding: 0.4rem 0.7rem;
+            border-radius: 10px;
+            background: rgba(0, 0, 0, 0.48);
+            border-left: 3px solid #1f4037;
+        }
+
+        .welcome-dept-note {
+            margin: 0 auto 1.5rem;
+            max-width: 580px;
+            padding: 0.75rem 1rem;
+            border-radius: 12px;
+            background: rgba(31, 64, 55, 0.26);
+            border: 1px solid rgba(31, 64, 55, 0.85);
+            color: #d1fae5;
+            font-size: clamp(0.88rem, 1.5vw, 0.98rem);
+            font-weight: 600;
+            line-height: 1.45;
+        }
+
+        .welcome-continue-btn {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 0.65rem;
+            padding: 0.92rem 2.35rem;
+            border: 1px solid rgba(255, 255, 255, 0.22);
+            border-radius: 14px;
+            background: linear-gradient(135deg, #1f4037 0%, #493240 100%);
+            color: #ffffff;
+            font-family: 'Plus Jakarta Sans', sans-serif;
+            font-size: 1.05rem;
+            font-weight: 700;
+            cursor: pointer;
+            box-shadow:
+                0 12px 28px rgba(0, 0, 0, 0.65),
+                0 0 22px rgba(31, 64, 55, 0.45);
+            transition: transform 0.18s ease, box-shadow 0.18s ease, filter 0.18s ease;
+        }
+
+        .welcome-continue-btn:hover {
+            transform: translateY(-2px);
+            box-shadow:
+                0 16px 34px rgba(0, 0, 0, 0.75),
+                0 0 28px rgba(73, 50, 64, 0.65);
+            filter: brightness(1.14);
+        }
+
+        .welcome-continue-btn:active {
+            transform: translateY(0);
+        }
+
+        @media (max-width: 640px) {
+            #welcome-splash-screen {
+                padding: 0.85rem;
+            }
+            .welcome-card {
+                border-radius: 18px;
+                padding: 1.35rem 1rem;
+            }
+            .welcome-crest {
+                width: 78px;
+                height: 78px;
+                padding: 5px;
+                border-radius: 16px;
+                margin-bottom: 0.85rem;
+            }
+            .welcome-author {
+                border-radius: 14px;
+                padding: 0.55rem 0.9rem;
+            }
+            .welcome-thanks-box {
+                padding: 0.9rem;
+            }
+            .welcome-continue-btn {
+                width: 100%;
+                padding: 0.88rem 1.5rem;
+            }
+        }
 </style>
 </head>
-<body>
+<body class="welcome-open">
+
+    <!-- Welcome / Intro Landing Screen -->
+    <div id="welcome-splash-screen" role="dialog" aria-modal="true" aria-labelledby="welcome-college-heading">
+        <div class="welcome-card">
+            <div class="welcome-crest">
+                <img src="/static/college-logo.png" alt="Srimad Andavan Arts And Science College Logo" class="welcome-college-logo">
+            </div>
+            <h1 id="welcome-college-heading" class="welcome-college-title">
+                Srimad Andavan Arts And Science College (Autonomous)
+            </h1>
+            <div class="welcome-divider"></div>
+            <h2 class="welcome-project-name">Automatic timetable generator</h2>
+            <div class="welcome-author">
+                <span>by <span class="welcome-author-name">S. Eswar</span> M.sc cs</span>
+                <span class="welcome-author-batch">Batch : 2025-27</span>
+            </div>
+
+            <div class="welcome-thanks-box">
+                <div class="welcome-thanks-title">
+                    <i class="fa-solid fa-award"></i> Special thanks to
+                </div>
+                <ol class="welcome-thanks-list">
+                    <li>1. J. Jayanthi mam (CS)</li>
+                    <li>2. S. Ilakkiyaselvi mam (Physics)</li>
+                    <li>3. N. Navaranjani mam (Viscom)</li>
+                </ol>
+            </div>
+
+            <div class="welcome-dept-note">
+                This was specialy made for cs department with conditions
+            </div>
+
+            <button type="button" id="welcome-continue-btn" class="welcome-continue-btn" onclick="enterMainApplication()">
+                <span>Continue</span>
+                <i class="fa-solid fa-arrow-right"></i>
+            </button>
+        </div>
+    </div>
 
     <header>
         <div class="logo-section">
@@ -7522,6 +7826,16 @@
                     if (banner) banner.remove();
                 });
             }
+        }
+
+        function enterMainApplication() {
+            const splash = document.getElementById('welcome-splash-screen');
+            document.body.classList.remove('welcome-open');
+            if (!splash) return;
+            splash.classList.add('welcome-hiding');
+            setTimeout(() => {
+                splash.style.display = 'none';
+            }, 350);
         }
     </script>
 </body>
