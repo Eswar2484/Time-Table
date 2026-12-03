@@ -1681,6 +1681,89 @@
                     Lock specific hours for a <strong>Class</strong> or for a <strong>Faculty Member</strong>. The AI solver will hold these periods permanently fixed and automatically schedule all remaining subjects and faculty hours around them.
                 </p>
 
+                <!-- Auto-Import Fixed Slots from Master PDF / Image (Tamil + NME, English, etc.) -->
+                <div style="background: linear-gradient(135deg, #f8fafc 0%, #eef2ff 100%); border: 1px solid #c7d2fe; border-radius: 12px; padding: 1.35rem 1.5rem; margin-bottom: 1.5rem;">
+                    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.7rem; margin-bottom:0.85rem;">
+                        <div>
+                            <h3 style="color:#4338ca; font-size:1.05rem; margin:0 0 0.25rem 0;">
+                                <i class="fa-solid fa-file-pdf"></i> Auto-Import Fixed Slots from Master Timetable (PDF / Word .docx / Image)
+                            </h3>
+                            <p style="margin:0; font-size:0.83rem; color:#475569;">
+                                Upload college-wide master schedules like <strong>Part I Tamil &amp; NME</strong>, <strong>Part II English</strong>, or <strong>Soft Skills</strong> (PDF, Word <code>.docx</code>, or screenshot). Cells like <code>I Arts</code>, <code>I Science</code>, <code>I NME</code>, and <code>III CS C - MD</code> automatically map to your matching classes.
+                            </p>
+                        </div>
+                    </div>
+
+                    <div style="display:grid; grid-template-columns: minmax(0, 2fr) minmax(150px, 1fr) auto; gap:0.8rem; align-items:end;">
+                        <div class="form-group" style="margin:0;">
+                            <label for="fs-master-files" style="font-size:0.82rem; font-weight:700;">Select Master Timetable PDF, .docx, or Image File(s)</label>
+                            <input type="file" id="fs-master-files" accept=".pdf,.docx,.png,.jpg,.jpeg,.webp" multiple
+                                   style="background:#ffffff; border:1px solid #cbd5e1; border-radius:8px; padding:0.45rem; font-size:0.84rem; width:100%;">
+                        </div>
+                        <div class="form-group" style="margin:0;">
+                            <label for="fs-master-term" style="font-size:0.82rem; font-weight:700;">Semester Term</label>
+                            <select id="fs-master-term" style="background:#ffffff; font-size:0.85rem;">
+                                <option value="even">Even Semester</option>
+                                <option value="odd">Odd Semester</option>
+                                <option value="all">Both Odd &amp; Even</option>
+                            </select>
+                        </div>
+                        <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
+                            <button type="button" id="btn-fs-master-scan" class="btn btn-primary" onclick="parseMasterFixedSlots()" style="background:#4338ca; border-color:#4338ca; font-size:0.85rem;">
+                                <i class="fa-solid fa-wand-magic-sparkles"></i> Scan &amp; Preview Slots
+                            </button>
+                            <button type="button" class="btn btn-secondary" onclick="resetMasterFixedImport(true)" style="font-size:0.85rem;">
+                                <i class="fa-solid fa-eraser"></i> Clear
+                            </button>
+                        </div>
+                    </div>
+
+                    <div style="display:flex; gap:1.2rem; flex-wrap:wrap; align-items:center; margin-top:0.8rem; font-size:0.82rem; color:#334155;">
+                        <label style="display:inline-flex; align-items:center; gap:0.4rem; cursor:pointer; margin:0;">
+                            <input type="checkbox" id="fs-master-auto-staff" checked style="width:15px; height:15px;">
+                            <span>Auto-assign free department teachers across parallel classes at the same period</span>
+                        </label>
+                        <label style="display:inline-flex; align-items:center; gap:0.4rem; cursor:pointer; margin:0;">
+                            <input type="checkbox" id="fs-master-replace-subs" checked style="width:15px; height:15px;">
+                            <span>Replace previous fixed slots for imported subjects</span>
+                        </label>
+                        <details style="margin-left:auto;">
+                            <summary style="cursor:pointer; color:#4f46e5; font-weight:600;">Optional: Gemini Vision Key (non-Mac / Cloud)</summary>
+                            <input type="password" id="fs-master-gemini-key" placeholder="AIza..." style="margin-top:0.4rem; padding:0.35rem 0.6rem; border:1px solid #cbd5e1; border-radius:6px; font-size:0.8rem; width:230px; background:#ffffff;">
+                        </details>
+                    </div>
+
+                    <!-- Preview Container -->
+                    <div id="fs-master-preview-box" style="display:none; margin-top:1rem; background:#ffffff; border:1px solid #cbd5e1; border-radius:10px; padding:1rem;">
+                        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.6rem; margin-bottom:0.8rem;">
+                            <div id="fs-master-preview-summary" style="font-weight:700; color:#1e293b; font-size:0.9rem;"></div>
+                            <div style="display:flex; gap:0.5rem;">
+                                <button type="button" class="btn btn-secondary" onclick="resetMasterFixedImport(false)" style="padding:0.4rem 0.85rem; font-size:0.82rem;">Cancel</button>
+                                <button type="button" id="btn-fs-master-apply" class="btn btn-primary" onclick="applyMasterFixedSlots()" style="background:#059669; border-color:#059669; padding:0.4rem 0.95rem; font-size:0.84rem;">
+                                    <i class="fa-solid fa-check-double"></i> Apply &amp; Lock All Slots
+                                </button>
+                            </div>
+                        </div>
+                        <div id="fs-master-preview-warnings" style="display:none; background:#fffbeb; border:1px solid #fde68a; color:#92400e; padding:0.6rem 0.8rem; border-radius:8px; font-size:0.8rem; margin-bottom:0.8rem;"></div>
+                        <div class="table-responsive" style="max-height:280px; overflow-y:auto; margin-bottom:0;">
+                            <table>
+                                <thead>
+                                    <tr>
+                                        <th>Class</th>
+                                        <th>Stream</th>
+                                        <th>Subject</th>
+                                        <th>Faculty</th>
+                                        <th>Day</th>
+                                        <th>Period</th>
+                                        <th>Term</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="fs-master-preview-tbody"></tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+
                 <!-- Form to Add Fixed Slot -->
                 <div style="background:#ffffff; border:1px solid var(--border-color); border-radius:12px; padding:1.5rem; margin-bottom:2rem; box-shadow: 0 1px 3px rgba(0,0,0,0.02);">
                     <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:1.2rem; flex-wrap:wrap; gap:0.8rem; border-bottom:1px solid var(--border-color); padding-bottom:1rem;">
@@ -1825,7 +1908,10 @@
                             <option value="staff">Staff Pins Only</option>
                         </select>
                     </div>
-                    <div id="fixed-slots-count-badge" style="font-size:0.85rem; color:var(--text-muted); font-weight:600;"></div>
+                    <div style="display:flex; align-items:center; gap:0.8rem; flex-wrap:wrap;">
+                        <div id="fixed-slots-count-badge" style="font-size:0.85rem; color:var(--text-muted); font-weight:600;"></div>
+                        <button type="button" id="btn-delete-all-fixed-slots" class="btn btn-danger" onclick="deleteAllFixedSlots()" style="padding:0.42rem 0.9rem; font-size:0.84rem;"><i class="fa-solid fa-trash-can"></i> Delete All</button>
+                    </div>
                 </div>
 
                 <div class="table-responsive">
@@ -3675,6 +3761,33 @@
                 });
             });
 
+            // Also check if any ticked subject is currently bottlenecked on a single teacher across multiple classes
+            if (!editMode && subjects.length > 0) {
+                const candidateClasses = [];
+                (appData.classes || []).forEach(cl => {
+                    ["syllabus", "even_syllabus"].forEach(tk => {
+                        const sharedSubs = (cl[tk] || []).filter(it => {
+                            if (!subjects.includes(it.subject_code) || !it.staff_id) return false;
+                            const countSame = (appData.classes || []).filter(c2 =>
+                                (c2[tk] || []).some(i2 => i2.subject_code === it.subject_code && String(i2.staff_id) === String(it.staff_id))
+                            ).length;
+                            return countSame >= 2;
+                        });
+                        if (sharedSubs.length > 0 && !candidateClasses.some(x => x.cl === cl && x.tk === tk)) {
+                            candidateClasses.push({ cl, tk, items: sharedSubs });
+                        }
+                    });
+                });
+                if (candidateClasses.length > 1) {
+                    const pick = candidateClasses[candidateClasses.length - 1];
+                    const subLabels = [...new Set(pick.items.map(i => i.subject_code))].join(", ");
+                    if (confirm(`Multiple classes currently share the same teacher for ${subLabels}.\n\nAssign newly added '${name}' to '${pick.cl.name}' so the solver can schedule all sections in parallel?`)) {
+                        pick.items.forEach(it => { it.staff_id = newId; });
+                        linkedAnyPending = true;
+                    }
+                }
+            }
+
             closeModal('modal-staff');
             renderStaffsTable();
             if (linkedAnyPending && typeof renderClassesTable === "function") {
@@ -4885,6 +4998,10 @@
             if (countBadge) {
                 countBadge.innerText = `${fixedSlots.length} Total (${classPinCount} Class Pins, ${staffPinCount} Staff Pins)`;
             }
+            const delAllBtn = document.getElementById("btn-delete-all-fixed-slots");
+            if (delAllBtn) {
+                delAllBtn.disabled = fixedSlots.length === 0;
+            }
 
             let filtered = fixedSlots.filter(fs => {
                 if (filterType === 'class' && (fs.pin_type === 'staff' || (!fs.class_name && fs.staff_id))) return false;
@@ -5453,6 +5570,9 @@
 
         function deleteFixedSlot(id) {
             if (confirm("Are you sure you want to unlock/remove this fixed slot?")) {
+                if (document.getElementById("fixed-edit-id")?.value === id) {
+                    cancelFixedSlotEdit();
+                }
                 appData.fixed_slots = (appData.fixed_slots || []).filter(fs => fs.id !== id);
                 logMessage("Unlocked slot allocation.", "info");
                 renderFixedSlotsTable();
@@ -5460,6 +5580,161 @@
                 checkClassSlotCollisionLive();
                 checkStaffSlotCollisionLive();
             }
+        }
+
+        function deleteAllFixedSlots() {
+            const count = (appData.fixed_slots || []).length;
+            if (count === 0) {
+                alert("No fixed slots to delete.");
+                return;
+            }
+            if (confirm(`Are you sure you want to delete ALL ${count} fixed slot(s)? This cannot be undone.`)) {
+                cancelFixedSlotEdit();
+                appData.fixed_slots = [];
+                logMessage(`Deleted all ${count} fixed slot(s).`, "info");
+                renderFixedSlotsTable();
+                saveConfig();
+                checkClassSlotCollisionLive();
+                checkStaffSlotCollisionLive();
+            }
+        }
+
+        // ==============================================================================
+        // MASTER FIXED SLOTS AUTO-IMPORT (TAMIL + NME, ENGLISH PDF / IMAGE)
+        // ==============================================================================
+        let pendingMasterFixedPayload = null;
+
+        function resetMasterFixedImport(clearFiles = true) {
+            if (clearFiles) {
+                const fin = document.getElementById("fs-master-files");
+                if (fin) fin.value = "";
+            }
+            pendingMasterFixedPayload = null;
+            const box = document.getElementById("fs-master-preview-box");
+            if (box) box.style.display = "none";
+            const tb = document.getElementById("fs-master-preview-tbody");
+            if (tb) tb.innerHTML = "";
+        }
+
+        function parseMasterFixedSlots() {
+            const fin = document.getElementById("fs-master-files");
+            const files = fin ? Array.from(fin.files || []) : [];
+            if (files.length === 0) {
+                alert("Please choose at least one Master Timetable PDF or Image file (e.g. Tamil & NME PDF, English PDF).");
+                return;
+            }
+            const term = document.getElementById("fs-master-term")?.value || "even";
+            const autoStaff = document.getElementById("fs-master-auto-staff")?.checked ? "true" : "false";
+            const replaceSubs = document.getElementById("fs-master-replace-subs")?.checked ? "true" : "false";
+            const gKey = (document.getElementById("fs-master-gemini-key")?.value || "").trim();
+
+            const btn = document.getElementById("btn-fs-master-scan");
+            const origHtml = btn ? btn.innerHTML : "";
+            if (btn) {
+                btn.disabled = true;
+                btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Scanning...';
+            }
+
+            const fd = new FormData();
+            files.forEach(f => fd.append("files", f));
+            fd.append("term", term);
+            fd.append("auto_distribute_parallel_staff", autoStaff);
+            fd.append("replace_matching_subjects", replaceSubs);
+            if (gKey) fd.append("gemini_api_key", gKey);
+
+            fetch("/api/fixed_slots/parse_master", { method: "POST", body: fd })
+                .then(r => r.json())
+                .then(resp => {
+                    if (resp.status !== "SUCCESS") {
+                        alert(resp.message || "Could not parse uploaded Master Timetable file(s).");
+                        return;
+                    }
+                    pendingMasterFixedPayload = resp;
+                    const docBadges = (resp.parsed_docs || []).map(d =>
+                        `<span class="badge badge-cyan">${siEscAttr(d.base_category)}: ${(d.slots || []).length} grid cells</span>`
+                    ).join(" ");
+                    document.getElementById("fs-master-preview-summary").innerHTML =
+                        `<i class="fa-solid fa-circle-check" style="color:#059669;"></i> Matched <strong>${resp.summary.slots_generated} fixed slot(s)</strong> across <strong>${resp.summary.classes_matched} class(es)</strong> &nbsp; ${docBadges}`;
+
+                    const warnEl = document.getElementById("fs-master-preview-warnings");
+                    if (resp.warnings && resp.warnings.length > 0) {
+                        warnEl.style.display = "block";
+                        warnEl.innerHTML = "<strong>Notes / Auto-Adjustments:</strong><ul style='margin:0.3rem 0 0 1.2rem;'>" +
+                            resp.warnings.map(w => `<li>${siEscAttr(w)}</li>`).join("") + "</ul>";
+                    } else {
+                        warnEl.style.display = "none";
+                        warnEl.innerHTML = "";
+                    }
+
+                    const tbody = document.getElementById("fs-master-preview-tbody");
+                    const slots = resp.preview_slots || [];
+                    if (slots.length === 0) {
+                        tbody.innerHTML = `<tr><td colspan="7" style="text-align:center; font-style:italic;">No matching classes found in ${term} semester for the extracted cells. Check your Classes & Syllabus first.</td></tr>`;
+                    } else {
+                        tbody.innerHTML = slots.map(ps => `
+                            <tr>
+                                <td><strong>${siEscAttr(ps.class_name)}</strong></td>
+                                <td><span class="badge badge-info">${siEscAttr(ps.stream)}</span></td>
+                                <td><code>${siEscAttr(ps.subject_code)}</code> - ${siEscAttr(ps.subject_name)}</td>
+                                <td>${siEscAttr(ps.staff_name || 'Auto-allocate')}${ps.staff_id ? ` (${siEscAttr(ps.staff_id)})` : ''}</td>
+                                <td>${daysMapName[ps.day] || ('Day ' + (ps.day + 1))}</td>
+                                <td>Period ${ps.period + 1}</td>
+                                <td>${ps.term === 'odd' ? 'Odd Sem' : (ps.term === 'even' ? 'Even Sem' : 'Both')}</td>
+                            </tr>
+                        `).join("");
+                    }
+                    document.getElementById("fs-master-preview-box").style.display = "block";
+                })
+                .catch(err => alert("Error scanning Master Timetable: " + err.message))
+                .finally(() => {
+                    if (btn) {
+                        btn.disabled = false;
+                        btn.innerHTML = origHtml;
+                    }
+                });
+        }
+
+        function applyMasterFixedSlots() {
+            if (!pendingMasterFixedPayload || !pendingMasterFixedPayload.data) {
+                alert("Nothing to apply. Please scan a file first.");
+                return;
+            }
+            const btn = document.getElementById("btn-fs-master-apply");
+            if (btn) btn.disabled = true;
+
+            fetch("/api/fixed_slots/apply_master", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ data: pendingMasterFixedPayload.data })
+            })
+            .then(r => r.json())
+            .then(res => {
+                if (res.status !== "SUCCESS") {
+                    alert(res.message || "Failed to save Master Fixed Slots.");
+                    return;
+                }
+                const savedCount = (pendingMasterFixedPayload.summary || {}).slots_generated || 0;
+                appData = pendingMasterFixedPayload.data;
+                activeTimetable = null;
+                activeTimetableOdd = null;
+                activeTimetableEven = null;
+                localStorage.setItem('timetable_db', JSON.stringify(appData));
+
+                resetMasterFixedImport(true);
+                renderStaffsTable();
+                renderClassesTable();
+                renderFixedSlotsTable();
+                updateDashboardStats();
+                if (typeof populateFixedClassDropdown === "function") populateFixedClassDropdown();
+                checkClassSlotCollisionLive();
+                checkStaffSlotCollisionLive();
+                logMessage(`Auto-imported ${savedCount} fixed slot(s) from Master Timetable (${res.fixed_slots_count} total active).`, "success");
+                alert(`Successfully locked ${savedCount} fixed slot(s) from your Master Timetable!`);
+            })
+            .catch(err => alert("Failed to apply Master Fixed Slots: " + err.message))
+            .finally(() => {
+                if (btn) btn.disabled = false;
+            });
         }
 
         // ==============================================================================

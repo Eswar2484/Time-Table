@@ -827,6 +827,86 @@ def api_smart_import_apply():
     except Exception as e:
         return jsonify({"status": "ERROR", "message": f"Failed to apply import: {str(e)}"}), 500
 
+
+@app.route('/api/fixed_slots/parse_master', methods=['POST'])
+def api_fixed_slots_parse_master():
+    """Parses uploaded Master Fixed Timetable PDF/Image(s) (Tamil+NME, English, etc.) and maps them to classes."""
+    try:
+        term = (request.form.get('term') or 'even').strip().lower()
+        if term not in ('odd', 'even', 'all'):
+            term = 'even'
+        auto_dist = (request.form.get('auto_distribute_parallel_staff', 'true').strip().lower() != 'false')
+        replace_subs = (request.form.get('replace_matching_subjects', 'true').strip().lower() != 'false')
+        gemini_api_key = (request.form.get('gemini_api_key') or '').strip() or None
+
+        files = [f for f in request.files.getlist('files') if f and f.filename]
+        if not files:
+            return jsonify({"status": "ERROR", "message": "Please select one or more Master Timetable PDF or Image files."}), 400
+
+        parsed_docs = []
+        errors = []
+        for fobj in files:
+            res = smart_importer.parse_master_fixed_timetable(
+                fobj.read(),
+                filename=fobj.filename,
+                gemini_api_key=gemini_api_key,
+            )
+            if res.get('status') == 'SUCCESS' and res.get('slots'):
+                parsed_docs.append(res)
+            else:
+                errors.append(res.get('message') or f"Could not extract table from {fobj.filename}")
+
+        if not parsed_docs:
+            return jsonify({"status": "ERROR", "message": " | ".join(errors) or "Could not extract fixed slots from uploaded file(s)."}), 400
+
+        existing = load_data()
+        preview = smart_importer.build_master_fixed_slots_preview(
+            existing_data=existing,
+            parsed_docs=parsed_docs,
+            term=term,
+            auto_distribute_parallel_staff=auto_dist,
+            replace_matching_subjects=replace_subs,
+        )
+        if errors:
+            preview['warnings'].extend(errors)
+        return jsonify(preview)
+    except Exception as e:
+        return jsonify({"status": "ERROR", "message": f"Failed to parse master fixed timetable: {str(e)}"}), 500
+
+
+@app.route('/api/fixed_slots/apply_master', methods=['POST'])
+def api_fixed_slots_apply_master():
+    """Saves confirmed Master Fixed Slots (and optional parallel staff updates) into data.json."""
+    global GENERATED_TIMETABLE
+    try:
+        payload = request.json or {}
+        new_data = payload.get('data')
+        if not new_data or not isinstance(new_data, dict):
+            return jsonify({"status": "ERROR", "message": "Missing master fixed slots payload."}), 400
+        for req_k in ('departments', 'staffs', 'subjects', 'classes', 'fixed_slots'):
+            if req_k not in new_data:
+                return jsonify({"status": "ERROR", "message": f"Missing required key '{req_k}'."}), 400
+
+        try:
+            current = load_data()
+            backup_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'pre_master_fs_backup.json')
+            with open(backup_path, 'w', encoding='utf-8') as bf:
+                json.dump(current, bf, indent=2)
+        except Exception:
+            pass
+
+        new_data['timetable'] = None
+        new_data['timetable_odd'] = None
+        new_data['timetable_even'] = None
+        GENERATED_TIMETABLE = None
+        save_data(new_data)
+        return jsonify({
+            "status": "SUCCESS",
+            "fixed_slots_count": len(new_data.get('fixed_slots', [])),
+        })
+    except Exception as e:
+        return jsonify({"status": "ERROR", "message": f"Failed to save master fixed slots: {str(e)}"}), 500
+
 def get_timetable_for_term(term, input_data=None):
     if input_data is not None:
         import copy
@@ -1609,7 +1689,14 @@ def diagnose_data_internal(data):
             dept_can_absorb = dept_can_absorb_by_term.get(term_key, {})
             for item in syllabus:
                 sub_code = item.get('subject_code')
-                hrs = item.get('hours', 0)
+                hrs = int(item.get('hours') or 0)
+                if hrs <= 0:
+                    warnings.append({
+                        'type': 'ZERO_HOUR_SUBJECT',
+                        'title': f"Zero-Hour Entry ({sub_code} in {cl['name']})",
+                        'details': f"Class '{cl['name']}' has a 0-hour row for '{sub_code}' in {term_name}. You can remove it in Class & Syllabus.",
+                    })
+                    continue
                 sub_obj = sub_map.get(sub_code, {})
                 sub_dept = (sub_obj.get('department') or '').strip()
                 sub_dept_low = sub_dept.lower()
@@ -1650,6 +1737,44 @@ def diagnose_data_internal(data):
                 pool_demand[pool_key]['total_demand'] += hrs
                 pool_demand[pool_key]['classes'].add(cl['name'])
 
+    # 5b. Per-Teacher Individual Workload Overload Check (explicit + sole-eligible unassigned items)
+    for term_key, term_name in [('syllabus', 'Odd Sem'), ('even_syllabus', 'Even Sem')]:
+        for s in staffs:
+            s_id = str(s.get('id'))
+            if s_id == 'ST_DUMMY':
+                continue
+            s_name = s.get('name', s_id)
+            max_h = int(s.get('max_hours', 30) or 30)
+            forced_h = 0
+            breakdown = []
+            for cl in classes:
+                for it in cl.get(term_key, []):
+                    hrs = int(it.get('hours') or 0)
+                    if hrs <= 0:
+                        continue
+                    sc = it.get('subject_code')
+                    tid = str(it.get('staff_id') or '')
+                    if tid in staff_map and tid == s_id:
+                        forced_h += hrs
+                        breakdown.append(f"{cl['name']} ({sc}: {hrs}h)")
+                    elif tid not in staff_map and not it.get('pending_external'):
+                        sub_obj = sub_map.get(sc, {})
+                        sd_low = (sub_obj.get('department') or '').strip().lower()
+                        exp = [str(st['id']) for st in staffs if sc in st.get('subjects', [])]
+                        if not exp and sd_low:
+                            exp = [str(st['id']) for st in staffs if (st.get('department') or '').strip().lower() == sd_low]
+                        if exp == [s_id]:
+                            forced_h += hrs
+                            breakdown.append(f"{cl['name']} ({sc} [auto]: {hrs}h)")
+            if forced_h > max_h or forced_h > 30:
+                cap_ref = min(max_h, 30)
+                issues.append({
+                    'type': 'STAFF_WORKLOAD_OVERLOAD',
+                    'title': f"Faculty Overload: {s_name} ({term_name})",
+                    'details': f"'{s_name}' ({s_id}) requires {forced_h}h ({'; '.join(breakdown)}), but Max Hours is set to {max_h}h (+{forced_h - cap_ref}h over).",
+                    'solution': f"Either increase Working Hours for '{s_name}' to {forced_h}h in Staff Directory, or remove/reassign {forced_h - cap_ref}h from one of those classes."
+                })
+
     for (pool, term_key), info in pool_demand.items():
         capacity = info['max_capacity']
         demand = info['total_demand']
@@ -1665,16 +1790,56 @@ def diagnose_data_internal(data):
                 'solution': f"Go to Staff Directory and increase max hours for [{staff_list}] by +{overload}h, or assign an additional teacher to teach those subjects."
             })
 
-    # 6. Fixed Slot Time Collisions Check
+    # 6. Fixed Slot Time Collisions, Unknown Staff & Syllabus-Staff Mismatch Checks
     fixed_by_teacher_time = {}
+    class_diag_map = {c.get('name'): c for c in classes}
+    fs_mismatch_seen = set()
+    fs_unknown_seen = set()
     for fs in fixed_slots:
         c_name = fs.get('class_name')
         sub_code = fs.get('subject_code')
         day = fs.get('day')
         period = fs.get('period')
         term = fs.get('term', 'all')
-        
-        t_id = fs.get('staff_id')
+
+        raw_t_id = fs.get('staff_id')
+        t_id = solver.resolve_staff_id(raw_t_id, staffs)
+
+        if raw_t_id and str(raw_t_id) not in ('None', 'null', 'ST_DUMMY', '', 'ALL') and str(t_id) not in staff_map:
+            ukey = (c_name, str(raw_t_id), sub_code)
+            if ukey not in fs_unknown_seen:
+                fs_unknown_seen.add(ukey)
+                issues.append({
+                    'type': 'FIXED_SLOT_UNKNOWN_STAFF',
+                    'title': f"Fixed Slot Unknown Staff ({c_name or 'Pin'})",
+                    'details': f"Fixed slot on '{c_name}' for '{sub_code}' pins missing staff ID '{raw_t_id}' (not found in Staff Directory).",
+                    'solution': f"In Fixed Slots tab, edit or delete that slot and pick a valid staff member."
+                })
+
+        if c_name and c_name != 'ALL' and sub_code and sub_code != 'ALL' and t_id and str(t_id) in staff_map:
+            cl_obj = class_diag_map.get(c_name)
+            if cl_obj:
+                t_keys = ['syllabus', 'even_syllabus'] if term == 'all' else [('even_syllabus' if term == 'even' else 'syllabus')]
+                for tk in t_keys:
+                    syl_staffs = [
+                        str(it.get('staff_id'))
+                        for it in cl_obj.get(tk, [])
+                        if it.get('subject_code') == sub_code and it.get('staff_id') and str(it.get('staff_id')) in staff_map
+                    ]
+                    if syl_staffs and str(t_id) not in syl_staffs:
+                        mk = (c_name, tk, sub_code, str(t_id), tuple(syl_staffs))
+                        if mk not in fs_mismatch_seen:
+                            fs_mismatch_seen.add(mk)
+                            t_lbl = 'Even Sem' if tk == 'even_syllabus' else 'Odd Sem'
+                            fs_sname = staff_map[str(t_id)].get('name', str(t_id))
+                            syl_desc = ", ".join(f"{staff_map[s].get('name', s)} ({s})" for s in syl_staffs)
+                            issues.append({
+                                'type': 'FIXED_SLOT_SYLLABUS_STAFF_MISMATCH',
+                                'title': f"Fixed Slot Staff Mismatch ({c_name} - {sub_code}, {t_lbl})",
+                                'details': f"Fixed slot(s) pin '{sub_code}' in '{c_name}' to {fs_sname} ({t_id}), but the class syllabus assigns {syl_desc}.",
+                                'solution': f"In Fixed Slots tab, update or delete the fixed slot(s) for '{c_name}' ({sub_code}), or update the class syllabus staff."
+                            })
+
         if not t_id and sub_code:
             eligible_staff_ids = [s['id'] for s in staffs if sub_code in s.get('subjects', [])]
             if len(eligible_staff_ids) == 1:

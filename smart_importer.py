@@ -1547,3 +1547,848 @@ def build_import_preview(
         "curriculum_docs": curriculum_docs,
         "data": merged_data,
     }
+
+
+# ==============================================================================
+# MASTER TIMETABLE (TAMIL / ENGLISH / NME / SOFTSKILL PDF & IMAGE) -> FIXED SLOTS
+# ==============================================================================
+
+SWIFT_PDF_EXTRACT_SOURCE = r"""
+import PDFKit
+import AppKit
+import Foundation
+
+if CommandLine.arguments.count < 3 {
+    exit(1)
+}
+let pdfPath = CommandLine.arguments[1]
+let outDir = CommandLine.arguments[2]
+let url = URL(fileURLWithPath: pdfPath)
+guard let doc = PDFDocument(url: url) else {
+    exit(1)
+}
+for pIdx in 0..<doc.pageCount {
+    guard let page = doc.page(at: pIdx) else { continue }
+    let bounds = page.bounds(for: .mediaBox)
+    let scale: CGFloat = 2.0
+    let img = page.thumbnail(of: NSSize(width: bounds.width * scale, height: bounds.height * scale), for: .mediaBox)
+    if let tiff = img.tiffRepresentation,
+       let rep = NSBitmapImageRep(data: tiff),
+       let png = rep.representation(using: .png, properties: [:]) {
+        let outPng = URL(fileURLWithPath: outDir).appendingPathComponent("page_\(pIdx).png")
+        try? png.write(to: outPng)
+    }
+    print("PAGE|\(pIdx)|\(bounds.width)|\(bounds.height)")
+    let text = page.string ?? ""
+    let count = page.numberOfCharacters
+    if count > 0 {
+        let ns = text as NSString
+        for i in 0..<min(count, ns.length) {
+            let ch = ns.substring(with: NSRange(location: i, length: 1))
+            if ch == "\n" || ch == "\r" || ch == "\t" || ch == " " { continue }
+            guard let sel = page.selection(for: NSRange(location: i, length: 1)) else { continue }
+            let cb = sel.bounds(for: page)
+            if cb.isEmpty || cb.width <= 0 || cb.height <= 0 { continue }
+            let nx = (cb.midX - bounds.minX) / max(1.0, bounds.width)
+            let nyTop = 1.0 - ((cb.midY - bounds.minY) / max(1.0, bounds.height))
+            let nw = cb.width / max(1.0, bounds.width)
+            let nh = cb.height / max(1.0, bounds.height)
+            let safeCh = ch.replacingOccurrences(of: "|", with: " ")
+            print(String(format: "CH|%d|%.5f|%.5f|%.5f|%.5f|%@", pIdx, nx, nyTop, nw, nh, safeCh))
+        }
+    }
+}
+"""
+
+_PDF_BIN_PATH = "/tmp/timetable_pdf_extract_v2"
+
+
+def _ensure_mac_pdf_helper() -> Optional[str]:
+    """Compiles a macOS PDFKit page renderer + character-box extractor into /tmp once."""
+    if os.path.exists(_PDF_BIN_PATH) and os.access(_PDF_BIN_PATH, os.X_OK):
+        return _PDF_BIN_PATH
+    swiftc = shutil.which("swiftc")
+    if not swiftc:
+        return None
+    src_path = "/tmp/timetable_pdf_extract.swift"
+    with open(src_path, "w", encoding="utf-8") as f:
+        f.write(SWIFT_PDF_EXTRACT_SOURCE)
+    try:
+        subprocess.run([swiftc, "-O", src_path, "-o", _PDF_BIN_PATH], check=True, capture_output=True)
+        return _PDF_BIN_PATH
+    except Exception:
+        return None
+
+
+def _find_vertical_lines(thr_full: "np.ndarray", y1: int, y2: int, min_ratio: float = 0.45) -> List[int]:
+    """Detects vertical table grid borders inside [y1:y2], returning clustered X-coordinates."""
+    h, w = thr_full.shape
+    row_h = max(1, y2 - y1)
+    if w <= 0 or row_h <= 4:
+        return [0, max(0, w - 1)]
+    sub = thr_full[y1:y2, :]
+    k_len = max(12, int(row_h * min_ratio))
+    v_kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (1, k_len))
+    lines_img = cv2.morphologyEx(sub, cv2.MORPH_OPEN, v_kernel)
+    col_sums = lines_img.sum(axis=0) / 255.0
+    xs = [x for x in range(w) if col_sums[x] >= row_h * (min_ratio * 0.65)]
+    groups: List[List[int]] = []
+    for x in xs:
+        if not groups or x - groups[-1][-1] > 5:
+            groups.append([x])
+        else:
+            groups[-1].append(x)
+    bounds = [int(np.mean(g)) for g in groups]
+    if not bounds or bounds[0] > 10:
+        bounds.insert(0, 0)
+    if bounds[-1] < w - 10:
+        bounds.append(w - 1)
+    return bounds
+
+
+def _assemble_cell_text(norm_tokens: List[Tuple[float, float, float, float, str]]) -> str:
+    """Reconstructs clean reading-order text from normalized (nx, ny, nw, nh, ch) tokens inside one cell."""
+    if not norm_tokens:
+        return ""
+    # Sort into horizontal lines cleanly by ny tolerance, then left-to-right by nx
+    by_y = sorted(norm_tokens, key=lambda t: (t[1], t[0]))
+    lines: List[List[Tuple[float, float, float, float, str]]] = []
+    for tok in by_y:
+        row_tol = max(0.010, tok[3] * 0.65)
+        if not lines or abs(tok[1] - lines[-1][0][1]) > row_tol:
+            lines.append([tok])
+        else:
+            lines[-1].append(tok)
+    out_lines = []
+    for ln in lines:
+        ln.sort(key=lambda t: t[0])
+        parts = []
+        prev_end = None
+        for nx, _ny, nw, _nh, txt in ln:
+            if prev_end is not None:
+                gap = (nx - nw * 0.5) - prev_end
+                if gap > max(0.0025, nw * 0.45):
+                    parts.append(" ")
+            parts.append(txt)
+            prev_end = nx + nw * 0.5
+        s = re.sub(r"\s+", " ", "".join(parts)).strip()
+        if s:
+            out_lines.append(s)
+    return " ".join(out_lines).strip()
+
+
+def _detect_base_category(header_text: str, filename: str) -> str:
+    """Determines whether the master timetable PDF/image is Tamil, English, NME, or Softskill."""
+    blob = f"{header_text} {filename}".upper()
+    if "ENGLISH" in blob or "PART II" in blob or "PART-II" in blob:
+        return "English"
+    if "TAMIL" in blob or "PART I" in blob or "PART-I" in blob:
+        return "Tamil"
+    if "NME" in blob:
+        return "NME"
+    if "SOFT" in blob:
+        return "Softskill"
+    return "Tamil"
+
+
+def _parse_roman_or_day(raw_day: str) -> Optional[int]:
+    """Maps 'I'..'VI' or 'Mon'..'Sat' to day index 0..5."""
+    s = re.sub(r"[^A-Z0-9]", "", raw_day.upper())
+    roman_map = {"I": 0, "1": 0, "MON": 0, "MONDAY": 0, "DAY1": 0,
+                 "II": 1, "2": 1, "TUE": 1, "TUESDAY": 1, "DAY2": 1,
+                 "III": 2, "3": 2, "WED": 2, "WEDNESDAY": 2, "DAY3": 2,
+                 "IV": 3, "4": 3, "THU": 3, "THURSDAY": 3, "DAY4": 3,
+                 "V": 4, "5": 4, "FRI": 4, "FRIDAY": 4, "DAY5": 4,
+                 "VI": 5, "6": 5, "SAT": 5, "SATURDAY": 5, "DAY6": 5}
+    return roman_map.get(s)
+
+
+def _parse_master_cell_tag(raw_cell: str, base_category: str) -> Optional[Dict[str, Any]]:
+    """
+    Parses a single grid cell like 'I Arts', 'II Science', 'I NME', 'II Soft Skill'
+    into {year, level, stream, subject_category, raw_cell}.
+    """
+    txt = re.sub(r"\s+", " ", str(raw_cell or "")).strip()
+    if not txt:
+        return None
+    up = txt.upper()
+
+    # Detect year (match longest Roman prefix first; handles glued OCR like 'IIArts', 'IScience', 'INME')
+    year = None
+    m_yr = re.match(r"^(III|II|I|3|2|1)\b|^(III|II|I)(?=[A-Z])", up)
+    if m_yr:
+        tok = m_yr.group(1) or m_yr.group(2)
+        year = {"III": 3, "3": 3, "II": 2, "2": 2, "I": 1, "1": 1}.get(tok)
+    elif re.search(r"\b(3RD|2ND|1ST)\b", up):
+        year = 3 if "3RD" in up else (2 if "2ND" in up else 1)
+    if year is None:
+        return None
+
+    # Detect subject category override in cell (e.g. 'I NME' inside Tamil+NME sheet!)
+    subj_cat = base_category
+    if "NME" in up:
+        subj_cat = "NME"
+    elif "SOFT" in up:
+        subj_cat = "Softskill"
+    elif "TAMIL" in up:
+        subj_cat = "Tamil"
+    elif "ENG" in up:
+        subj_cat = "English"
+
+    # Detect stream
+    if "SCI" in up or "B.SC" in up or "BSC" in up:
+        stream = "Science"
+    elif "ART" in up or "COM" in up or "B.A" in up or "BBA" in up:
+        stream = "Arts"
+    else:
+        stream = "Both"
+
+    return {
+        "year": year,
+        "level": "UG",
+        "stream": stream,
+        "subject_category": subj_cat,
+        "raw_cell": txt,
+    }
+
+
+def _parse_master_cell_entries(raw_cell: str, base_category: str) -> List[Dict[str, Any]]:
+    """
+    Parses a Master Timetable cell into one or more entries.
+    Handles both simple stream cells ('I Arts', 'II Science', 'I NME')
+    and class-specific Soft Skills cells ('III CS C - MD\\nIII CS B + BOT - BA').
+    """
+    raw = str(raw_cell or "").strip()
+    if not raw:
+        return []
+
+    lines = [ln.strip() for ln in re.split(r"[\r\n]+", raw) if ln.strip()]
+    is_class_specific = (
+        base_category == "Softskill"
+        or any(re.search(r"[-–—]\s*[A-Za-z]{1,6}\s*$", ln) or "+" in ln for ln in lines)
+    )
+    if not is_class_specific and len(lines) == 1:
+        tag = _parse_master_cell_tag(lines[0], base_category)
+        return [tag] if tag else []
+
+    entries: List[Dict[str, Any]] = []
+    for ln in lines:
+        # Remove trailing faculty initials like '- MD', '– BA', '- RE'
+        cleaned = re.sub(r"\s*[-–—]\s*[A-Za-z]{1,6}\s*$", "", ln).strip()
+        if not cleaned:
+            continue
+        up = cleaned.upper()
+        # Extract leading year token ('III', 'II', 'I') so '+' chunks inherit it (e.g. 'III CS B + BOT')
+        m_yr = re.match(r"^(III|II|I|3|2|1)\b\s*(.*)$", up)
+        yr_prefix = m_yr.group(1) if m_yr else "III"
+        year = {"III": 3, "3": 3, "II": 2, "2": 2, "I": 1, "1": 1}.get(yr_prefix, 3)
+
+        sub_parts = [p.strip() for p in re.split(r"\s*\+\s*", cleaned) if p.strip()]
+        for idx_p, part in enumerate(sub_parts):
+            cand_raw = part if (idx_p == 0 or re.match(r"^(III|II|I|1|2|3)\b", part.upper())) else f"{yr_prefix} {part}"
+            canon = _canonical_class_name(cand_raw)
+            ckey = _class_match_key(canon)
+            if ckey:
+                entries.append({
+                    "year": year,
+                    "level": "UG",
+                    "stream": "Both",
+                    "subject_category": base_category if base_category != "Tamil" else "Softskill",
+                    "target_class_alias": canon,
+                    "target_class_key": ckey,
+                    "raw_cell": ln,
+                })
+    return entries
+
+
+def _extract_docx_table_matrix(file_bytes: bytes, filename: str) -> Dict[str, Any]:
+    """Parses a Word (.docx) master timetable table (e.g. SOFTSKILLS_MASTER_TT) cleanly via stdlib XML."""
+    import zipfile
+    import xml.etree.ElementTree as ET
+    try:
+        with zipfile.ZipFile(io.BytesIO(file_bytes)) as zf:
+            xml_bytes = zf.read("word/document.xml")
+    except Exception as e:
+        return {"status": "ERROR", "message": f"Invalid .docx file '{filename}': {str(e)}"}
+
+    root = ET.fromstring(xml_bytes)
+    ns = {"w": "http://schemas.openxmlformats.org/wordprocessingml/2006/main"}
+    all_paras = [
+        "".join(t.text or "" for t in p.findall(".//w:t", ns)).strip()
+        for p in root.findall("./w:body/w:p", ns)
+    ]
+    all_text = " ".join(p for p in all_paras if p)
+    base_category = _detect_base_category(all_text, filename)
+
+    slots: List[Dict[str, Any]] = []
+    for tbl in root.findall(".//w:tbl", ns):
+        rows_data: List[List[str]] = []
+        for tr in tbl.findall("./w:tr", ns):
+            r_cells = []
+            for tc in tr.findall("./w:tc", ns):
+                p_lines = []
+                for p in tc.findall(".//w:p", ns):
+                    txt = "".join(t.text or "" for t in p.findall(".//w:t", ns)).strip()
+                    if txt:
+                        p_lines.append(txt)
+                r_cells.append("\n".join(p_lines))
+            rows_data.append(r_cells)
+
+        hdr_idx = None
+        period_col_map: Dict[int, int] = {}
+        day_col_idx = 0
+        for ri, row_cells in enumerate(rows_data):
+            joined = " ".join(row_cells)
+            if "DAY" in joined.upper() and any(re.match(r"^\s*([1-5])(?:\b|[\s(])", c.strip()) for c in row_cells):
+                hdr_idx = ri
+                for ci, ctxt in enumerate(row_cells):
+                    m_per = re.match(r"^\s*([1-5])(?:\b|[\s(])", ctxt.strip())
+                    if m_per:
+                        period_col_map[ci] = int(m_per.group(1)) - 1
+                    elif "DAY" in ctxt.upper():
+                        day_col_idx = ci
+                break
+        if hdr_idx is None or not period_col_map:
+            continue
+
+        for ri in range(hdr_idx + 1, len(rows_data)):
+            row_cells = rows_data[ri]
+            if day_col_idx >= len(row_cells):
+                continue
+            day_idx = _parse_roman_or_day(row_cells[day_col_idx])
+            if day_idx is None:
+                continue
+            for ci, period_idx in sorted(period_col_map.items(), key=lambda x: x[1]):
+                if ci >= len(row_cells):
+                    continue
+                for parsed_tag in _parse_master_cell_entries(row_cells[ci], base_category):
+                    slots.append({"day": day_idx, "period": period_idx, **parsed_tag})
+
+    if not slots:
+        return {"status": "ERROR", "message": f"Could not find a Day Order / Hour 1..5 grid in '{filename}'."}
+    return {
+        "status": "SUCCESS",
+        "filename": filename,
+        "doc_title": all_text or filename,
+        "base_category": base_category,
+        "engine": "docx-xml",
+        "slots": slots,
+    }
+
+
+def _extract_grid_matrix_from_page(
+    pil_img: "Image.Image",
+    norm_tokens: List[Tuple[float, float, float, float, str]],
+    filename: str,
+) -> Dict[str, Any]:
+    """
+    Uses OpenCV vertical + horizontal border detection on pil_img together with normalized
+    character/word boxes to reconstruct the exact Day-Order x Period table without blank-cell shifts.
+    """
+    img_np = np.array(pil_img.convert("RGB"))
+    gray = cv2.cvtColor(img_np, cv2.COLOR_RGB2GRAY)
+    h_px, w_px = gray.shape
+    _, thr = cv2.threshold(gray, 0, 255, cv2.THRESH_BINARY_INV + cv2.THRESH_OTSU)
+
+    # Detect full-table bounding box (outer border) to get tight x1..x2 and y1..y2
+    h_lines = _find_horizontal_lines(thr, int(w_px * 0.1), int(w_px * 0.9), min_ratio=0.55)
+    # Trim edges [0, h_px-1] from interior border search
+    real_h = [y for y in h_lines if 5 < y < h_px - 5]
+    y_top = real_h[0] if real_h else 0
+    y_bot = real_h[-1] if real_h else h_px - 1
+    v_lines = _find_vertical_lines(thr, y_top, y_bot, min_ratio=0.35)
+    real_v = [x for x in v_lines if 5 < x < w_px - 5]
+    if len(real_v) < 3 or len(real_h) < 4:
+        return {"status": "ERROR", "message": f"Could not detect table grid lines in '{filename}'."}
+
+    # Build row & col pixel intervals
+    row_intervals = [(real_h[i], real_h[i + 1]) for i in range(len(real_h) - 1) if real_h[i + 1] - real_h[i] >= 8]
+    col_intervals = [(real_v[i], real_v[i + 1]) for i in range(len(real_v) - 1) if real_v[i + 1] - real_v[i] >= 15]
+
+    def cell_text_px(x1: int, y1: int, x2: int, y2: int) -> str:
+        nx1, ny1 = x1 / float(w_px), y1 / float(h_px)
+        nx2, ny2 = x2 / float(w_px), y2 / float(h_px)
+        inside = [t for t in norm_tokens if nx1 <= t[0] <= nx2 and ny1 <= t[1] <= ny2]
+        return _assemble_cell_text(inside)
+
+    # Gather top header text above the Day Order / Period row to identify Tamil vs English vs NME
+    header_texts = []
+    header_row_idx = None
+    period_col_map: Dict[int, int] = {}  # col_idx -> period_idx (0..4)
+    day_col_idx = 0
+
+    for ri, (ry1, ry2) in enumerate(row_intervals):
+        row_cells = [cell_text_px(cx1, ry1, cx2, ry2) for (cx1, cx2) in col_intervals]
+        joined = " ".join(c for c in row_cells if c)
+        if "DAY" in joined.upper() and any(re.match(r"^\s*([1-5])(?:\b|[\s(])", c.strip()) for c in row_cells):
+            header_row_idx = ri
+            for ci, ctxt in enumerate(row_cells):
+                m_per = re.match(r"^\s*([1-5])(?:\b|[\s(])", ctxt.strip())
+                if m_per:
+                    period_col_map[ci] = int(m_per.group(1)) - 1
+                elif "DAY" in ctxt.upper():
+                    day_col_idx = ci
+            break
+        elif joined:
+            header_texts.append(joined)
+
+    if header_row_idx is None or not period_col_map:
+        return {"status": "ERROR", "message": f"Could not find 'Day Order / Hour 1..5' header row in '{filename}'."}
+
+    # Also inspect ALL text above the header row (even outside OpenCV border lines, e.g. light-gray borders in English PDF!)
+    hdr_top_norm = row_intervals[header_row_idx][0] / float(h_px)
+    above_tokens = [t for t in norm_tokens if t[1] < hdr_top_norm]
+    above_text = _assemble_cell_text(above_tokens)
+    combined_hdr = " ".join(x for x in [above_text] + header_texts if x)
+    base_category = _detect_base_category(combined_hdr, filename)
+    doc_title = above_text or (" | ".join(header_texts) if header_texts else filename)
+
+    slots: List[Dict[str, Any]] = []
+    for ri in range(header_row_idx + 1, len(row_intervals)):
+        ry1, ry2 = row_intervals[ri]
+        day_label = cell_text_px(col_intervals[day_col_idx][0], ry1, col_intervals[day_col_idx][1], ry2)
+        day_idx = _parse_roman_or_day(day_label)
+        if day_idx is None:
+            continue
+        for ci, period_idx in sorted(period_col_map.items(), key=lambda x: x[1]):
+            cx1, cx2 = col_intervals[ci]
+            raw_cell = cell_text_px(cx1, ry1, cx2, ry2)
+            for parsed_tag in _parse_master_cell_entries(raw_cell, base_category):
+                slots.append({
+                    "day": day_idx,
+                    "period": period_idx,
+                    **parsed_tag,
+                })
+
+    return {
+        "status": "SUCCESS",
+        "filename": filename,
+        "doc_title": doc_title,
+        "base_category": base_category,
+        "slots": slots,
+    }
+
+
+def _gemini_extract_master_grid(image_bytes: bytes, filename: str, gemini_api_key: str) -> Dict[str, Any]:
+    """Cloud Gemini Vision fallback for master timetable images/PDFs on non-Mac servers."""
+    b64 = base64.b64encode(image_bytes).decode("ascii")
+    mime = "application/pdf" if (filename or "").lower().endswith(".pdf") else "image/jpeg"
+    if (filename or "").lower().endswith(".png"):
+        mime = "image/png"
+    prompt = (
+        "Read this college master common timetable table (Day Order I-VI rows, Hour 1-5 columns). "
+        "Return STRICT JSON only: "
+        '{"doc_title": "...", "base_category": "Tamil|English|NME|Softskill", '
+        '"cells": [{"day": 0, "period": 0, "raw_cell": "I Arts"}, ...]}. '
+        "Days: I=0, II=1, III=2, IV=3, V=4, VI=5. Periods: Hour 1=0, 2=1, 3=2, 4=3, 5=4. "
+        "Do NOT include blank/empty cells! Preserve exact column periods so empty Hour 3 does NOT shift Hour 4/5."
+    )
+    payload = {
+        "contents": [{"parts": [{"text": prompt}, {"inline_data": {"mime_type": mime, "data": b64}}]}],
+        "generationConfig": {"response_mime_type": "application/json"},
+    }
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={gemini_api_key}"
+    req = urllib.request.Request(url, data=json.dumps(payload).encode("utf-8"), headers={"Content-Type": "application/json"}, method="POST")
+    with urllib.request.urlopen(req, timeout=45) as resp:
+        raw = json.loads(resp.read().decode("utf-8"))
+    txt = raw["candidates"][0]["content"]["parts"][0]["text"]
+    parsed_json = json.loads(txt)
+    base_cat = parsed_json.get("base_category") or _detect_base_category(parsed_json.get("doc_title", ""), filename)
+    slots = []
+    for cell in parsed_json.get("cells", []):
+        tag = _parse_master_cell_tag(cell.get("raw_cell", ""), base_cat)
+        if tag:
+            slots.append({"day": int(cell["day"]), "period": int(cell["period"]), **tag})
+    return {
+        "status": "SUCCESS",
+        "filename": filename,
+        "doc_title": parsed_json.get("doc_title") or filename,
+        "base_category": base_cat,
+        "engine": "gemini",
+        "slots": slots,
+    }
+
+
+def parse_master_fixed_timetable(
+    file_bytes: bytes,
+    filename: str = "master_timetable.pdf",
+    gemini_api_key: Optional[str] = None,
+) -> Dict[str, Any]:
+    """
+    Parses a Master Fixed Timetable PDF or image (Part I Tamil + NME, Part II English, etc.)
+    into structured (day, period, year, stream, subject_category) slot entries.
+    """
+    fn_lower = (filename or "").lower()
+    if fn_lower.endswith(".docx"):
+        return _extract_docx_table_matrix(file_bytes, filename)
+    is_pdf = fn_lower.endswith(".pdf")
+
+    if is_pdf:
+        pdf_bin = _ensure_mac_pdf_helper()
+        if pdf_bin and HAS_CV2 and HAS_PIL:
+            with tempfile.TemporaryDirectory(prefix="tt_pdf_") as tmp_dir:
+                pdf_path = os.path.join(tmp_dir, "input.pdf")
+                with open(pdf_path, "wb") as f:
+                    f.write(file_bytes)
+                res = subprocess.run([pdf_bin, pdf_path, tmp_dir], capture_output=True, text=True, timeout=30)
+                if res.returncode == 0:
+                    pages_tokens: Dict[int, List[Tuple[float, float, float, float, str]]] = {}
+                    page_indices = []
+                    for line in res.stdout.splitlines():
+                        parts = line.split("|", 6)
+                        if parts[0] == "PAGE":
+                            pidx = int(parts[1])
+                            page_indices.append(pidx)
+                            pages_tokens.setdefault(pidx, [])
+                        elif parts[0] == "CH" and len(parts) == 7:
+                            pidx = int(parts[1])
+                            pages_tokens.setdefault(pidx, []).append((
+                                float(parts[2]), float(parts[3]), float(parts[4]), float(parts[5]), parts[6]
+                            ))
+                    all_slots = []
+                    titles = []
+                    base_cat = "Tamil"
+                    used_engine = "pdfkit"
+                    for pidx in page_indices:
+                        png_path = os.path.join(tmp_dir, f"page_{pidx}.png")
+                        if not os.path.exists(png_path):
+                            continue
+                        pil_img = Image.open(png_path)
+                        toks = pages_tokens.get(pidx, [])
+                        if not toks:
+                            # Scanned PDF page without vector text -> fall back to Vision OCR
+                            ocr_boxes = _run_vision_ocr_boxes(pil_img, scale=2, pad=30)
+                            if ocr_boxes:
+                                used_engine = "mac-vision"
+                                w_px, h_px = pil_img.size
+                                toks = [(cx / float(w_px), cy / float(h_px), 0.01, 0.015, txt) for (cx, cy, txt) in ocr_boxes]
+                        if toks:
+                            parsed_page = _extract_grid_matrix_from_page(pil_img, toks, filename)
+                            if parsed_page.get("status") == "SUCCESS":
+                                all_slots.extend(parsed_page.get("slots", []))
+                                titles.append(parsed_page.get("doc_title", ""))
+                                base_cat = parsed_page.get("base_category", base_cat)
+                    if all_slots:
+                        return {
+                            "status": "SUCCESS",
+                            "filename": filename,
+                            "doc_title": " | ".join(t for t in titles if t) or filename,
+                            "base_category": base_cat,
+                            "engine": used_engine,
+                            "slots": all_slots,
+                        }
+        if gemini_api_key:
+            return _gemini_extract_master_grid(file_bytes, filename, gemini_api_key)
+        return {"status": "ERROR", "message": f"Could not extract grid cells from PDF '{filename}'."}
+
+    # Image upload (.png, .jpg, .jpeg, .webp)
+    if HAS_PIL and HAS_CV2:
+        pil_img = Image.open(io.BytesIO(file_bytes))
+        ocr_boxes = _run_vision_ocr_boxes(pil_img, scale=3, pad=40)
+        if ocr_boxes:
+            w_px, h_px = pil_img.size
+            toks = [(cx / float(w_px), cy / float(h_px), 0.01, 0.015, txt) for (cx, cy, txt) in ocr_boxes]
+            parsed_page = _extract_grid_matrix_from_page(pil_img, toks, filename)
+            if parsed_page.get("status") == "SUCCESS":
+                parsed_page["engine"] = "mac-vision"
+                return parsed_page
+    if gemini_api_key:
+        return _gemini_extract_master_grid(file_bytes, filename, gemini_api_key)
+    return {"status": "ERROR", "message": f"OCR could not read grid from '{filename}'. On non-Mac servers, enter a Gemini Vision API Key."}
+
+
+def _infer_class_stream(cl: Dict[str, Any]) -> str:
+    """Classifies a class into 'Science' or 'Arts' stream cleanly."""
+    blob = f"{cl.get('name', '')} {cl.get('department', '')}".lower()
+    if any(k in blob for k in ("b.a", "ba ", "b.com", "bcom", "b.b.a", "bba", "commerce", "arts", "history", "economics")):
+        return "Arts"
+    if any(k in blob for k in ("b.sc", "bsc", "m.sc", "msc", "science", "computer", "ai&ml", "aiml", "physics", "chemistry", "math", "micro", "bio")):
+        return "Science"
+    return "Science"
+
+
+def _match_syllabus_subject_for_category(
+    cl: Dict[str, Any],
+    term_key: str,
+    category: str,
+    subjects_by_code: Dict[str, Dict[str, Any]],
+) -> Optional[Dict[str, Any]]:
+    """Finds the syllabus entry in class `cl` belonging to 'Tamil', 'English', 'NME', or 'Softskill'."""
+    cat_low = category.lower()
+    best_item = None
+    best_hours = 0
+    for it in cl.get(term_key, []):
+        hrs = int(it.get("hours") or 0)
+        if hrs <= 0:
+            continue
+        sc = it.get("subject_code")
+        sub = subjects_by_code.get(sc, {})
+        dl = (sub.get("department") or "").strip().lower()
+        nl = (sub.get("name") or "").strip().lower()
+        sc_u = str(sc or "").upper()
+        matched = False
+        if cat_low == "nme":
+            matched = (dl == "nme") or any(k in nl for k in ("energy economy", "basic tamil", "special tamil")) or any(k in sc_u for k in ("NCC", "YCC", "ZCC"))
+        elif cat_low == "tamil":
+            is_nme = (dl == "nme") or ("basic tamil" in nl) or ("special tamil" in nl) or any(k in sc_u for k in ("NCC", "YCC", "ZCC"))
+            matched = (not is_nme) and ((dl == "tamil") or any(k in nl for k in ("thamizh", "tamil", "sanskrit", "ramodantam", "alankara", "poetry")) or ("TCC" in sc_u or "SCC" in sc_u))
+        elif cat_low == "english":
+            matched = (dl == "english") or ("english" in nl) or ("ECC" in sc_u)
+        elif cat_low == "softskill":
+            matched = (dl == "softskill") or ("soft skill" in nl) or ("softskill" in nl) or ("BCC" in sc_u)
+        if matched and hrs > best_hours:
+            best_hours = hrs
+            best_item = it
+    return best_item
+
+
+def build_master_fixed_slots_preview(
+    existing_data: Dict[str, Any],
+    parsed_docs: List[Dict[str, Any]],
+    term: str = "even",
+    auto_distribute_parallel_staff: bool = True,
+    replace_matching_subjects: bool = True,
+) -> Dict[str, Any]:
+    """
+    Maps parsed master PDF/image cells (Year + Stream + Subject Category + Day + Period)
+    to matching classes in existing_data, enforces syllabus weekly hour limits, and optionally
+    auto-assigns free department teachers when parallel sections share the same fixed slot.
+    """
+    data = copy.deepcopy(existing_data or {})
+    classes = data.get("classes", [])
+    staffs = data.get("staffs", [])
+    subjects_by_code = {s["code"]: s for s in data.get("subjects", [])}
+    staff_map = {str(s["id"]): s for s in staffs}
+    term_key = "even_syllabus" if term == "even" else "syllabus"
+    if term == "all":
+        term_key = "even_syllabus" if any(c.get("even_syllabus") for c in classes) else "syllabus"
+
+    days_map = {0: "Monday", 1: "Tuesday", 2: "Wednesday", 3: "Thursday", 4: "Friday", 5: "Saturday"}
+    warnings: List[str] = []
+    preview_slots: List[Dict[str, Any]] = []
+    imported_class_subjects = set()
+    hour_counts: Dict[Tuple[str, str], int] = {}
+
+    # Deduplicate parsed cells by (year, stream, subject_category, day, period, target_class_key)
+    unique_cells = []
+    seen_cells = set()
+    for doc in parsed_docs:
+        for sl in doc.get("slots", []):
+            ck = (sl["year"], sl["stream"], sl["subject_category"], sl["day"], sl["period"], sl.get("target_class_key"))
+            if ck not in seen_cells:
+                seen_cells.add(ck)
+                unique_cells.append(sl)
+
+    for sl in unique_cells:
+        yr = sl["year"]
+        stream = sl["stream"]
+        cat = sl["subject_category"]
+        day = sl["day"]
+        period = sl["period"]
+        t_ckey = sl.get("target_class_key")
+
+        for cl in classes:
+            if t_ckey:
+                if _class_match_key(cl.get("name", "")) != t_ckey:
+                    continue
+            else:
+                if (cl.get("level") or "UG").upper() != "UG":
+                    continue
+                cl_yr = ((int(cl.get("semester") or 1) - 1) // 2) + 1
+                if cl_yr != yr:
+                    continue
+                cl_stream = _infer_class_stream(cl)
+                if stream != "Both" and cl_stream != stream:
+                    continue
+            cl_stream = _infer_class_stream(cl)
+            syl_item = _match_syllabus_subject_for_category(cl, term_key, cat, subjects_by_code)
+            if not syl_item:
+                continue
+            sub_code = syl_item["subject_code"]
+            allowed_h = int(syl_item.get("hours") or 0)
+            used_h = hour_counts.get((cl["name"], sub_code), 0)
+            if used_h >= allowed_h:
+                warnings.append(f"Skipped extra slot for {cl['name']} ({sub_code}) on {days_map.get(day)} P{period+1} to stay within {allowed_h}h/week syllabus limit.")
+                continue
+
+            hour_counts[(cl["name"], sub_code)] = used_h + 1
+            imported_class_subjects.add((cl["name"], sub_code))
+            sid = str(syl_item.get("staff_id") or "")
+            if sid not in staff_map:
+                sid = ""
+            preview_slots.append({
+                "id": f"fs_{day}_{period}_{re.sub(r'[^A-Za-z0-9]', '', cl['name'])}_{sub_code}",
+                "pin_type": "class",
+                "class_name": cl["name"],
+                "subject_code": sub_code,
+                "subject_name": subjects_by_code.get(sub_code, {}).get("name", sub_code),
+                "stream": cl_stream,
+                "category": cat,
+                "staff_id": sid or None,
+                "day": day,
+                "period": period,
+                "term": term,
+            })
+
+    # Detect and optionally resolve parallel same-time teacher conflicts across sections
+    by_slot_teacher: Dict[Tuple[int, int, str], List[Dict[str, Any]]] = {}
+    for ps in preview_slots:
+        if ps.get("staff_id"):
+            by_slot_teacher.setdefault((ps["day"], ps["period"], str(ps["staff_id"])), []).append(ps)
+
+    reassigned_notes: List[str] = []
+    if auto_distribute_parallel_staff:
+        # Group class-subject bindings so each section gets a single consistent teacher across all its hours
+        assigned_class_sub: Dict[Tuple[str, str], str] = {}
+        cs_periods: Dict[Tuple[str, str], List[Tuple[int, int]]] = {}
+        cs_hours_needed: Dict[Tuple[str, str], int] = {}
+        for ps in preview_slots:
+            cs_key = (ps["class_name"], ps["subject_code"])
+            cs_periods.setdefault(cs_key, []).append((ps["day"], ps["period"]))
+            if ps.get("staff_id"):
+                assigned_class_sub[cs_key] = str(ps["staff_id"])
+
+        for cl in classes:
+            for it in cl.get(term_key, []):
+                k = (cl["name"], it["subject_code"])
+                if k in cs_periods:
+                    cs_hours_needed[k] = cs_hours_needed.get(k, 0) + int(it.get("hours") or 0)
+
+        # Compute base load & occupied slots per teacher from non-colliding / existing bindings
+        def _staff_busy_slots(sid: str, exclude_cs: Optional[Tuple[str, str]] = None) -> set:
+            busy = set()
+            for ck, cur_sid in assigned_class_sub.items():
+                if cur_sid == sid and ck != exclude_cs:
+                    busy.update(cs_periods.get(ck, []))
+            return busy
+
+        def _staff_assigned_hours(sid: str) -> int:
+            tot = 0
+            for cl in classes:
+                for it in cl.get(term_key, []):
+                    ck = (cl["name"], it["subject_code"])
+                    cur = assigned_class_sub.get(ck, str(it.get("staff_id") or ""))
+                    if cur == sid:
+                        tot += int(it.get("hours") or 0)
+            return tot
+
+        # Process each (class, subject) that collides with another (class, subject) sharing the same teacher at the same (day, period)
+        ordered_cs = sorted(assigned_class_sub.keys())
+        kept_primary = set()
+        for cs_key in ordered_cs:
+            cur_sid = assigned_class_sub[cs_key]
+            my_slots = set(cs_periods.get(cs_key, []))
+            other_busy = _staff_busy_slots(cur_sid, exclude_cs=cs_key)
+            if not (my_slots & other_busy):
+                kept_primary.add(cs_key)
+                continue
+            # Ensure first non-colliding owner stays, and only reassign if cur_sid already claimed one of these slots earlier
+            # (Claim check: is any earlier cs_key in ordered_cs holding a conflicting slot with cur_sid?)
+            sub_code = cs_key[1]
+            sub_dept = (subjects_by_code.get(sub_code, {}).get("department") or "").strip().lower()
+            explicit_cands = [
+                str(st["id"]) for st in staffs
+                if str(st["id"]) != "ST_DUMMY" and sub_code in st.get("subjects", [])
+            ]
+            if explicit_cands:
+                pool_cands = explicit_cands
+            else:
+                pool_cands = [
+                    str(st["id"]) for st in staffs
+                    if str(st["id"]) != "ST_DUMMY" and sub_dept and (st.get("department") or "").strip().lower() == sub_dept
+                ]
+
+            need_h = cs_hours_needed.get(cs_key, len(my_slots))
+            replacement = None
+            for cand_sid in pool_cands:
+                if cand_sid == cur_sid:
+                    continue
+                cand_busy = _staff_busy_slots(cand_sid)
+                cand_max = int(staff_map.get(cand_sid, {}).get("max_hours") or 20)
+                if not (my_slots & cand_busy) and (_staff_assigned_hours(cand_sid) + need_h <= cand_max):
+                    replacement = cand_sid
+                    break
+            if replacement:
+                assigned_class_sub[cs_key] = replacement
+                for cl in classes:
+                    if cl["name"] == cs_key[0]:
+                        for it in cl.get(term_key, []):
+                            if it["subject_code"] == sub_code:
+                                it["staff_id"] = replacement
+                        break
+                for st in staffs:
+                    if str(st["id"]) == replacement and sub_code not in st.get("subjects", []):
+                        st.setdefault("subjects", []).append(sub_code)
+                rep_name = staff_map.get(replacement, {}).get("name", replacement)
+                reassigned_notes.append(f"{cs_key[0]} ({sub_code}) -> {rep_name} ({replacement})")
+
+        for ps in preview_slots:
+            cs_key = (ps["class_name"], ps["subject_code"])
+            if cs_key in assigned_class_sub:
+                ps["staff_id"] = assigned_class_sub[cs_key]
+
+    # Check if any same-time same-teacher collisions STILL remain
+    final_check: Dict[Tuple[int, int, str], List[str]] = {}
+    for ps in preview_slots:
+        ps["staff_name"] = staff_map.get(str(ps.get("staff_id") or ""), {}).get("name", "Auto-allocate")
+        if ps.get("staff_id"):
+            final_check.setdefault((ps["day"], ps["period"], str(ps["staff_id"])), []).append(ps["class_name"])
+    for (d, p, sid), cls_list in final_check.items():
+        if len(cls_list) > 1:
+            sname = staff_map.get(sid, {}).get("name", sid)
+            warnings.append(f"Simultaneous slot warning on {days_map.get(d)} P{p+1}: {sname} ({sid}) is assigned to multiple classes ({', '.join(cls_list)}). Add more faculty in that department.")
+
+    if reassigned_notes:
+        warnings.append("Auto-assigned free department teachers to avoid parallel clashes: " + "; ".join(sorted(set(reassigned_notes))))
+
+    # Merge into existing fixed_slots cleanly
+    existing_fixed = list(data.get("fixed_slots", []))
+    if replace_matching_subjects and imported_class_subjects:
+        existing_fixed = [
+            fs for fs in existing_fixed
+            if not (
+                (fs.get("class_name"), fs.get("subject_code")) in imported_class_subjects
+                and (fs.get("term") == "all" or term == "all" or fs.get("term") == term)
+            )
+        ]
+
+    # Strip preview helper keys before saving into data['fixed_slots']
+    clean_new_fixed = [
+        {
+            "id": ps["id"],
+            "pin_type": "class",
+            "class_name": ps["class_name"],
+            "subject_code": ps["subject_code"],
+            "staff_id": ps["staff_id"],
+            "day": ps["day"],
+            "period": ps["period"],
+            "term": ps["term"],
+        }
+        for ps in preview_slots
+    ]
+
+    # Avoid exact slot collisions with unrelated kept fixed slots
+    existing_keys = {(fs.get("class_name"), int(fs.get("day", -1)), int(fs.get("period", -1)), fs.get("term", "all")) for fs in existing_fixed}
+    for nf in clean_new_fixed:
+        k = (nf["class_name"], nf["day"], nf["period"], nf["term"])
+        if k not in existing_keys:
+            existing_fixed.append(nf)
+            existing_keys.add(k)
+
+    data["fixed_slots"] = existing_fixed
+    data["timetable"] = None
+    data["timetable_odd"] = None
+    data["timetable_even"] = None
+
+    return {
+        "status": "SUCCESS",
+        "parsed_docs": parsed_docs,
+        "preview_slots": preview_slots,
+        "warnings": warnings,
+        "summary": {
+            "docs_parsed": len(parsed_docs),
+            "slots_generated": len(preview_slots),
+            "classes_matched": len({p["class_name"] for p in preview_slots}),
+        },
+        "data": data,
+    }

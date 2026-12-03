@@ -771,31 +771,100 @@ def diagnose_component_failure(comp_data, global_data):
     comp_staffs = comp_data.get('staffs', [])
     comp_subjects = comp_data.get('subjects', [])
     comp_class_names = [cl['name'] for cl in comp_classes]
-    
-    # 1. Staff workload limit exceeded in this component
+    staff_map = {str(s['id']): s for s in comp_staffs}
+    sub_map = {s['code']: s for s in comp_subjects}
+
+    # Precompute real staff pool per subject (matching solve_timetable rules)
+    real_sub_staff = {}
+    for sub in comp_subjects:
+        sc = sub['code']
+        sd = (sub.get('department') or '').strip().lower()
+        exp = [str(s['id']) for s in comp_staffs if str(s['id']) != 'ST_DUMMY' and sc in s.get('subjects', [])]
+        if exp:
+            real_sub_staff[sc] = exp
+        elif sd:
+            real_sub_staff[sc] = [
+                str(s['id']) for s in comp_staffs
+                if str(s['id']) != 'ST_DUMMY' and (s.get('department') or '').strip().lower() == sd
+            ]
+        else:
+            real_sub_staff[sc] = []
+
+    # 1a. Per-staff workload limit check (counts explicit staff_id + sole-eligible unassigned items)
     for s in comp_staffs:
         s_id = str(s['id'])
+        if s_id == 'ST_DUMMY':
+            continue
         s_name = s.get('name', s_id)
-        max_h = s.get('max_hours', 30)
-        assigned_h = sum(
-            it.get('hours', 0)
-            for cl in comp_classes
-            for it in cl.get('syllabus', [])
-            if str(it.get('staff_id')) == s_id
-        )
-        if assigned_h > max_h:
-            faulty_classes = [
-                cl['name'] for cl in comp_classes
-                if any(str(it.get('staff_id')) == s_id for it in cl.get('syllabus', []))
-            ]
-            overload = assigned_h - max_h
+        max_h = int(s.get('max_hours', 30) or 30)
+        explicit_h = 0
+        auto_h = 0
+        breakdown = []
+        faulty_classes = []
+        for cl in comp_classes:
+            for it in cl.get('syllabus', []):
+                hrs = int(it.get('hours', 0) or 0)
+                if hrs <= 0:
+                    continue
+                sc = it.get('subject_code')
+                tid = it.get('staff_id')
+                has_explicit = bool(tid and str(tid) not in ('None', 'null', 'ST_DUMMY', '') and str(tid) in staff_map)
+                if has_explicit and str(tid) == s_id:
+                    explicit_h += hrs
+                    breakdown.append(f"{cl['name']}: {sc} {hrs}h")
+                    if cl['name'] not in faulty_classes:
+                        faulty_classes.append(cl['name'])
+                elif not has_explicit and not it.get('pending_external') and real_sub_staff.get(sc) == [s_id]:
+                    auto_h += hrs
+                    breakdown.append(f"{cl['name']}: {sc} [auto] {hrs}h")
+                    if cl['name'] not in faulty_classes:
+                        faulty_classes.append(cl['name'])
+        total_forced = explicit_h + auto_h
+        if total_forced > max_h or total_forced > 30:
+            cap_ref = min(max_h, 30)
+            overload = total_forced - cap_ref
+            detail_str = "; ".join(breakdown[:8]) + ("..." if len(breakdown) > 8 else "")
             return {
                 'status': 'INFEASIBLE',
                 'error_type': 'STAFF_WORKLOAD_LIMIT_EXCEEDED',
                 'faulty_staff': s_name,
                 'faulty_classes': faulty_classes,
-                'message': f"Workload limit exceeded: Faculty '{s_name}' (ID: {s_id}) is assigned {assigned_h} hours in class syllabi ({', '.join(faulty_classes)}), but their Maximum Limit in Staff Directory is only {max_h} hours! (Overallocated by +{overload}h).",
-                'solution': f"Go to Staff Directory and increase max hours for '{s_name}' to at least {assigned_h}h, or reassign {overload}h in Staff Assignments to another faculty member."
+                'message': f"Workload overload on '{s_name}' (ID: {s_id}): requires {total_forced}h ({detail_str}), exceeding Max Hours limit of {max_h}h (+{overload}h over).",
+                'solution': f"In Staff Directory, increase Working Hours for '{s_name}' to at least {total_forced}h, OR remove/reassign {overload}h from one of these classes."
+            }
+
+    # 1b. Department pool total capacity check
+    dept_demand = {}
+    dept_classes = {}
+    for cl in comp_classes:
+        for it in cl.get('syllabus', []):
+            hrs = int(it.get('hours', 0) or 0)
+            if hrs <= 0:
+                continue
+            sc = it.get('subject_code')
+            tid = it.get('staff_id')
+            target_dept = None
+            if tid and str(tid) in staff_map and str(tid) != 'ST_DUMMY':
+                target_dept = (staff_map[str(tid)].get('department') or '').strip()
+            elif not it.get('pending_external'):
+                cands = real_sub_staff.get(sc, [])
+                if cands:
+                    target_dept = (staff_map[cands[0]].get('department') or '').strip()
+            if target_dept:
+                dl = target_dept.lower()
+                dept_demand[dl] = dept_demand.get(dl, 0) + hrs
+                dept_classes.setdefault(dl, set()).add(cl['name'])
+    for dl, dem in dept_demand.items():
+        pool_staff = [s for s in comp_staffs if str(s['id']) != 'ST_DUMMY' and (s.get('department') or '').strip().lower() == dl]
+        cap = sum(int(s.get('max_hours', 0) or 0) for s in pool_staff)
+        if pool_staff and dem > cap:
+            dept_disp = pool_staff[0].get('department', dl)
+            return {
+                'status': 'INFEASIBLE',
+                'error_type': 'DEPARTMENT_CAPACITY_DEFICIT',
+                'faulty_classes': sorted(list(dept_classes.get(dl, set()))),
+                'message': f"Department '{dept_disp}' staff pool has capacity {cap}h, but classes require {dem}h (-{dem - cap}h short).",
+                'solution': f"In Staff Directory, increase Working Hours in '{dept_disp}' by +{dem - cap}h or reduce extra allocations."
             }
 
     # 2. Class syllabus total hours exceeded (> 30)
@@ -810,19 +879,63 @@ def diagnose_component_failure(comp_data, global_data):
                 'solution': f"Edit class '{cl['name']}' in Classes & Syllabus and reduce subject hours so total equals 30."
             }
 
-    # 3. Fixed slot collisions within this component
-    raw_fixed = global_data.get('fixed_slots', [])
+    # 3. Fixed slot consistency, mismatches, limits & time collisions within this component
+    raw_fixed = comp_data.get('fixed_slots') or global_data.get('fixed_slots', [])
     fixed_in_comp = [fs for fs in raw_fixed if fs.get('class_name') in comp_class_names or fs.get('class_name') == 'ALL']
     days_map = {0: "Monday", 1: "Tuesday", 2: "Wednesday", 3: "Thursday", 4: "Friday", 5: "Saturday"}
 
     teacher_time_slots = {}
+    fs_sub_counts = {}
+    theory_day_pins = {}
+    staff_mismatches = []
+    seen_mismatch_keys = set()
+
     for fs in fixed_in_comp:
         sub_code = fs.get('subject_code')
         c_name = fs.get('class_name', 'Class')
         d = fs.get('day')
         p = fs.get('period')
-        t_id = resolve_staff_id(fs.get('staff_id'), comp_staffs)
+        raw_sid = fs.get('staff_id')
+        t_id = resolve_staff_id(raw_sid, comp_staffs)
+
+        if raw_sid and str(raw_sid) not in ('None', 'null', 'ST_DUMMY', '', 'ALL') and str(t_id) not in staff_map:
+            return {
+                'status': 'INFEASIBLE',
+                'error_type': 'FIXED_SLOT_UNKNOWN_STAFF',
+                'faulty_classes': [c_name],
+                'message': f"Fixed slot in '{c_name}' ({days_map.get(d, d)} Period {p+1}) references missing staff ID '{raw_sid}'.",
+                'solution': f"In Fixed Slots tab, edit or delete that slot for '{c_name}' and pick a valid teacher from Staff Directory."
+            }
+
         target_cl = next((c for c in comp_classes if c['name'] == c_name), None)
+        if target_cl and sub_code and sub_code != 'ALL':
+            fs_sub_counts[(c_name, sub_code)] = fs_sub_counts.get((c_name, sub_code), 0) + 1
+            sub_info = sub_map.get(sub_code, {})
+            if sub_info.get('type', 'Theory') == 'Theory':
+                td_key = (c_name, sub_code, d)
+                theory_day_pins[td_key] = theory_day_pins.get(td_key, 0) + 1
+                if theory_day_pins[td_key] > 1:
+                    return {
+                        'status': 'INFEASIBLE',
+                        'error_type': 'FIXED_SLOT_THEORY_SAME_DAY',
+                        'faulty_classes': [c_name],
+                        'message': f"Fixed slot conflict in '{c_name}': Theory subject '{sub_info.get('name', sub_code)}' ({sub_code}) is pinned {theory_day_pins[td_key]} times on {days_map.get(d, d)} (max 1 period/day allowed for Theory).",
+                        'solution': f"In Fixed Slots tab, move extra period(s) of '{sub_code}' in '{c_name}' to different days."
+                    }
+
+            explicit_syl_staffs = [
+                str(it.get('staff_id'))
+                for it in target_cl.get('syllabus', [])
+                if it.get('subject_code') == sub_code and it.get('staff_id') and str(it.get('staff_id')) not in ('None', 'null', 'ST_DUMMY', '')
+            ]
+            if t_id and str(t_id) not in ('None', 'null', 'ST_DUMMY', '', 'ALL') and explicit_syl_staffs and str(t_id) not in explicit_syl_staffs:
+                m_key = (c_name, sub_code, str(t_id), tuple(explicit_syl_staffs))
+                if m_key not in seen_mismatch_keys:
+                    seen_mismatch_keys.add(m_key)
+                    fs_sname = staff_map.get(str(t_id), {}).get('name', str(t_id))
+                    syl_names = ", ".join(f"{staff_map.get(sid, {}).get('name', sid)} ({sid})" for sid in explicit_syl_staffs)
+                    staff_mismatches.append(f"{c_name} | {sub_code}: Fixed Slot uses {fs_sname} ({t_id}), Syllabus assigns {syl_names}")
+
         if not t_id and target_cl:
             for it in target_cl.get('syllabus', []):
                 if it.get('subject_code') == sub_code and it.get('staff_id'):
@@ -832,7 +945,7 @@ def diagnose_component_failure(comp_data, global_data):
             key = (str(t_id), d, p)
             if key in teacher_time_slots:
                 prev_c = teacher_time_slots[key]
-                t_name = next((s['name'] for s in comp_staffs if str(s['id']) == str(t_id)), str(t_id))
+                t_name = staff_map.get(str(t_id), {}).get('name', str(t_id))
                 return {
                     'status': 'INFEASIBLE',
                     'error_type': 'FIXED_SLOT_TEACHER_COLLISION',
@@ -842,6 +955,30 @@ def diagnose_component_failure(comp_data, global_data):
                     'solution': f"In Fixed Slots tab, unpin or stagger the overlapping slot for '{t_name}'."
                 }
             teacher_time_slots[key] = c_name
+
+    if staff_mismatches:
+        sample = "; ".join(staff_mismatches[:5])
+        extra = f" (+{len(staff_mismatches) - 5} more)" if len(staff_mismatches) > 5 else ""
+        return {
+            'status': 'INFEASIBLE',
+            'error_type': 'FIXED_SLOT_SYLLABUS_STAFF_MISMATCH',
+            'faulty_classes': sorted(list({m.split(' | ')[0] for m in staff_mismatches})),
+            'message': f"Fixed Slot vs Class Syllabus teacher mismatch ({len(staff_mismatches)} conflict(s)): {sample}{extra}.",
+            'solution': "In Fixed Slots tab, either click Delete All / update those fixed slots to match the syllabus faculty, OR update the faculty in Staff Directory / Auto Setup."
+        }
+
+    for (c_name, sc), cnt in fs_sub_counts.items():
+        cl_obj = next((c for c in comp_classes if c['name'] == c_name), None)
+        if cl_obj:
+            alloc_h = sum(int(it.get('hours', 0) or 0) for it in cl_obj.get('syllabus', []) if it.get('subject_code') == sc)
+            if cnt > alloc_h:
+                return {
+                    'status': 'INFEASIBLE',
+                    'error_type': 'FIXED_SLOT_EXCEEDS_SYLLABUS_HOURS',
+                    'faulty_classes': [c_name],
+                    'message': f"Fixed slots exceed weekly hours in '{c_name}': {cnt} slot(s) pinned for '{sub_map.get(sc, {}).get('name', sc)}' ({sc}), but syllabus only allocates {alloc_h}h/week!",
+                    'solution': f"In Fixed Slots tab, delete extra pinned slot(s) for '{sc}' in '{c_name}'."
+                }
 
     # 4. Single-Class Isolated Solvability
     for cl in comp_classes:
@@ -881,24 +1018,79 @@ def diagnose_component_failure(comp_data, global_data):
                     'solution': f"In Classes & Syllabus, check subject hours and class incharge for '{cl['name']}'."
                 }
 
-    # 5. Shared Staff Contention between classes in component
+    # 5. Smart Conflict Isolator: check if Fixed Slots cause cross-class deadlock, or isolate bottleneck teacher(s)
     teacher_map = {}
+    teacher_hours = {}
     for cl in comp_classes:
         for it in cl.get('syllabus', []):
-            tid = str(it.get('staff_id', ''))
-            if tid and tid not in ('None', 'null', 'ST_DUMMY', ''):
+            tid = str(it.get('staff_id') or '')
+            if tid and tid not in ('None', 'null', 'ST_DUMMY', '') and tid in staff_map:
                 teacher_map.setdefault(tid, set()).add(cl['name'])
+                teacher_hours[tid] = teacher_hours.get(tid, 0) + int(it.get('hours', 0) or 0)
     shared_teachers = {tid: cls for tid, cls in teacher_map.items() if len(cls) > 1}
+
+    def _find_bottleneck_teachers(target_data):
+        found = []
+        for tid in sorted(shared_teachers.keys(), key=lambda k: -teacher_hours.get(k, 0))[:12]:
+            probe_classes = json.loads(json.dumps(comp_classes))
+            probe_staffs = list(comp_staffs)
+            cnt = 0
+            for pcl in probe_classes:
+                for pit in pcl.get('syllabus', []):
+                    if str(pit.get('staff_id') or '') == tid:
+                        cnt += 1
+                        clone_id = f"{tid}__iso_{cnt}"
+                        pit['staff_id'] = clone_id
+                        probe_staffs.append({"id": clone_id, "name": clone_id, "department": "Temp", "max_hours": 30, "subjects": [pit['subject_code']]})
+            if solve_timetable({**target_data, "classes": probe_classes, "staffs": probe_staffs}).get('status') == 'SUCCESS':
+                s_name = staff_map.get(tid, {}).get('name', tid)
+                found.append(f"{s_name} (ID: {tid}, {teacher_hours.get(tid, 0)}h across {', '.join(sorted(shared_teachers[tid]))})")
+        return found
+
+    if fixed_in_comp:
+        no_fs_data = {**comp_data, "fixed_slots": []}
+        if solve_timetable(no_fs_data).get('status') == 'SUCCESS':
+            conflicting_cls = []
+            for cname in comp_class_names:
+                test_fs = [fs for fs in fixed_in_comp if fs.get('class_name') != cname]
+                if solve_timetable({**comp_data, "fixed_slots": test_fs}).get('status') == 'SUCCESS':
+                    conflicting_cls.append(cname)
+            cls_label = ", ".join(conflicting_cls) if conflicting_cls else "multiple classes"
+            bottleneck_with_fs = _find_bottleneck_teachers(comp_data)
+            bn_note = f" Also solves WITH all fixed slots if shared teacher [{'; '.join(bottleneck_with_fs)}] is split across extra faculty!" if bottleneck_with_fs else ""
+            return {
+                'status': 'INFEASIBLE',
+                'error_type': 'FIXED_SLOT_CROSS_CLASS_DEADLOCK',
+                'faulty_classes': conflicting_cls or comp_class_names,
+                'message': f"Fixed Slots lock out remaining shared faculty/lab periods across classes ({cls_label}).{bn_note}",
+                'solution': (
+                    f"Either split [{'; '.join(bottleneck_with_fs)}] across separate faculty for each section, OR relax/delete fixed slots for {cls_label}."
+                    if bottleneck_with_fs else f"In Fixed Slots tab, review or delete fixed slots for {cls_label} (especially Lab or shared-faculty pins)."
+                )
+            }
+
+    # Probe splitting each single shared teacher to pinpoint exact bottleneck faculty
+    bottlenecks = _find_bottleneck_teachers(comp_data)
+
+    if bottlenecks:
+        return {
+            'status': 'INFEASIBLE',
+            'error_type': 'STAFF_SCHEDULE_CONTENTION',
+            'faulty_classes': comp_class_names,
+            'message': f"Faculty schedule bottleneck detected: relaxing/splitting ANY one of [{'; '.join(bottlenecks)}] allows a valid timetable. Their consecutive Lab/Theory/daily constraints collide across those classes.",
+            'solution': "Reassign 1 subject/lab section from the listed bottleneck faculty member to another teacher (or relax fixed slots around their classes)."
+        }
+
     shared_teacher_names = [
-        f"{next((s['name'] for s in comp_staffs if str(s['id']) == tid), tid)} (in {', '.join(sorted(cls))})"
+        f"{staff_map.get(tid, {}).get('name', tid)} ({teacher_hours.get(tid, 0)}h in {', '.join(sorted(cls))})"
         for tid, cls in shared_teachers.items()
     ]
     return {
         'status': 'INFEASIBLE',
         'error_type': 'STAFF_SCHEDULE_CONTENTION',
         'faulty_classes': comp_class_names,
-        'message': f"Schedule contention between classes: {', '.join(comp_class_names)}. The shared faculty member(s) [{', '.join(shared_teacher_names)}] cannot be in multiple classrooms simultaneously while satisfying consecutive lab and continuous teaching constraints.",
-        'solution': f"In Staff Assignments, reassign one of the shared subjects to an alternate faculty member, or increase available faculty in those departments."
+        'message': f"Schedule contention across {len(comp_classes)} classes ({', '.join(comp_class_names)}). Shared faculty: [{', '.join(shared_teacher_names)}].",
+        'solution': "In Staff Directory / Class & Syllabus, split overloaded shared classes across an extra teacher or reduce overlapping fixed slots."
     }
 
 def solve_timetable_scalable(data):
