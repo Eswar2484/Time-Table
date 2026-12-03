@@ -1045,6 +1045,31 @@
             }
         }
 
+        .fs-master-controls-grid {
+            display: grid;
+            grid-template-columns: minmax(0, 2fr) minmax(150px, 1fr) auto;
+            gap: 0.8rem;
+            align-items: end;
+        }
+
+        .fs-master-controls-grid > * {
+            min-width: 0;
+        }
+
+        @media (max-width: 768px) {
+            .fs-master-controls-grid {
+                grid-template-columns: 1fr;
+                align-items: stretch;
+            }
+            .main-content {
+                padding: 1rem;
+            }
+            #fixed-slots-search {
+                min-width: 0 !important;
+                width: 100%;
+            }
+        }
+
         /* ============================================================= */
         /* SEARCHABLE DROPDOWN COMPONENT STYLES                          */
         /* ============================================================= */
@@ -1694,11 +1719,11 @@
                         </div>
                     </div>
 
-                    <div style="display:grid; grid-template-columns: minmax(0, 2fr) minmax(150px, 1fr) auto; gap:0.8rem; align-items:end;">
+                    <div class="fs-master-controls-grid">
                         <div class="form-group" style="margin:0;">
                             <label for="fs-master-files" style="font-size:0.82rem; font-weight:700;">Select Master Timetable PDF, .docx, or Image File(s)</label>
                             <input type="file" id="fs-master-files" accept=".pdf,.docx,.png,.jpg,.jpeg,.webp" multiple
-                                   style="background:#ffffff; border:1px solid #cbd5e1; border-radius:8px; padding:0.45rem; font-size:0.84rem; width:100%;">
+                                   style="background:#ffffff; border:1px solid #cbd5e1; border-radius:8px; padding:0.45rem; font-size:0.84rem; width:100%; max-width:100%; box-sizing:border-box;">
                         </div>
                         <div class="form-group" style="margin:0;">
                             <label for="fs-master-term" style="font-size:0.82rem; font-weight:700;">Semester Term</label>
@@ -4991,9 +5016,10 @@
             const filterType = document.getElementById("fixed-slots-filter-type") ? document.getElementById("fixed-slots-filter-type").value : 'all';
             const searchKeyword = document.getElementById("fixed-slots-search") ? document.getElementById("fixed-slots-search").value.toLowerCase().trim() : '';
 
-            // Update stats badge
-            const classPinCount = fixedSlots.filter(fs => fs.pin_type !== 'staff' && !fs.staff_id).length;
-            const staffPinCount = fixedSlots.filter(fs => fs.pin_type === 'staff' || fs.staff_id).length;
+            // Update stats badge consistently with row rendering
+            const isStaffPinRow = fs => fs.pin_type === 'staff' || (!fs.class_name && Boolean(fs.staff_id));
+            const staffPinCount = fixedSlots.filter(isStaffPinRow).length;
+            const classPinCount = fixedSlots.length - staffPinCount;
             const countBadge = document.getElementById("fixed-slots-count-badge");
             if (countBadge) {
                 countBadge.innerText = `${fixedSlots.length} Total (${classPinCount} Class Pins, ${staffPinCount} Staff Pins)`;
@@ -5004,8 +5030,8 @@
             }
 
             let filtered = fixedSlots.filter(fs => {
-                if (filterType === 'class' && (fs.pin_type === 'staff' || (!fs.class_name && fs.staff_id))) return false;
-                if (filterType === 'staff' && fs.pin_type !== 'staff' && !fs.staff_id) return false;
+                if (filterType === 'class' && isStaffPinRow(fs)) return false;
+                if (filterType === 'staff' && !isStaffPinRow(fs)) return false;
                 if (searchKeyword) {
                     const stObj = (appData.staffs || []).find(s => s.id === fs.staff_id);
                     const stName = stObj ? stObj.name.toLowerCase() : '';
