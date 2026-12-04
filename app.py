@@ -7,6 +7,7 @@ import smart_importer
 
 app = Flask(__name__, static_folder='static')
 app.secret_key = os.environ.get('SECRET_KEY', 'eswar_timetable_owner_sec_2026_super_key')
+app.config['TEMPLATES_AUTO_RELOAD'] = True
 
 # Serve PWA service worker from root (required by browsers)
 @app.route('/sw.js')

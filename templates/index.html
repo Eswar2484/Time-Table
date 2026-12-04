@@ -827,6 +827,8 @@
         }
 
         .grid-slot {
+            min-width: 0;
+            overflow: hidden;
             background: #ffffff;
             border: 1px solid #e2e8f0;
             border-radius: 14px;
@@ -866,13 +868,23 @@
         }
 
         .slot-footer {
-            font-size: 0.8rem;
+            min-width: 0;
+            max-width: 100%;
+            font-size: 0.78rem;
             font-weight: 600;
             color: var(--primary-color);
             margin-top: 0.5rem;
             display: flex;
-            align-items: center;
+            align-items: flex-start;
             gap: 0.35rem;
+            line-height: 1.25;
+            overflow-wrap: anywhere;
+            word-break: break-word;
+        }
+
+        .slot-footer i {
+            margin-top: 0.15rem;
+            flex-shrink: 0;
         }
 
         /* Lab Highlights */
@@ -899,6 +911,155 @@
             background: #f8fafc;
             border: 1.5px dashed #cbd5e1;
             box-shadow: none;
+        }
+
+        /* Editable Timetable Cells & Staff Availability Modal */
+        .grid-slot-editable {
+            position: relative;
+            cursor: pointer;
+        }
+
+        .slot-edit-pill {
+            position: absolute;
+            top: 0.45rem;
+            right: 0.45rem;
+            width: 24px;
+            height: 24px;
+            border-radius: 7px;
+            background: rgba(79, 70, 229, 0.1);
+            color: var(--primary-color);
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 0.72rem;
+            opacity: 0;
+            transition: opacity 0.18s ease, transform 0.18s ease, background 0.18s ease;
+            pointer-events: none;
+        }
+
+        .grid-slot-editable:hover .slot-edit-pill {
+            opacity: 1;
+            transform: scale(1.05);
+        }
+
+        @media (hover: none) {
+            .slot-edit-pill {
+                opacity: 0.75;
+            }
+        }
+
+        .tt-edit-tabs {
+            display: flex;
+            gap: 0.5rem;
+            margin-bottom: 1rem;
+            border-bottom: 1px solid var(--border-color);
+            padding-bottom: 0.65rem;
+            flex-wrap: wrap;
+        }
+
+        .tt-edit-tab-btn {
+            padding: 0.52rem 0.95rem;
+            border-radius: 10px;
+            border: 1px solid var(--border-color);
+            background: #f8fafc;
+            color: var(--text-main);
+            font-size: 0.86rem;
+            font-weight: 600;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            gap: 0.45rem;
+            transition: all 0.18s ease;
+        }
+
+        .tt-edit-tab-btn.active {
+            background: var(--primary-color);
+            border-color: var(--primary-color);
+            color: #ffffff;
+            box-shadow: 0 4px 12px rgba(79, 70, 229, 0.25);
+        }
+
+        .cell-staff-list {
+            max-height: 290px;
+            overflow-y: auto;
+            border: 1px solid var(--border-color);
+            border-radius: 12px;
+            background: #f8fafc;
+            padding: 0.55rem;
+            display: flex;
+            flex-direction: column;
+            gap: 0.45rem;
+        }
+
+        .cell-staff-option {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 0.75rem;
+            padding: 0.65rem 0.85rem;
+            border-radius: 10px;
+            background: #ffffff;
+            border: 1.5px solid #e2e8f0;
+            cursor: pointer;
+            transition: all 0.16s ease;
+        }
+
+        .cell-staff-option:hover:not(.is-busy) {
+            border-color: #818cf8;
+            background: #eef2ff;
+        }
+
+        .cell-staff-option.is-selected {
+            border-color: var(--primary-color);
+            background: #eef2ff;
+            box-shadow: 0 0 0 2px rgba(79, 70, 229, 0.16);
+        }
+
+        .cell-staff-option.is-busy {
+            opacity: 0.62;
+            background: #fff5f5;
+            border-color: #fecaca;
+            cursor: not-allowed;
+        }
+
+        .cell-swap-list {
+            max-height: 360px;
+            overflow-y: auto;
+            display: flex;
+            flex-direction: column;
+            gap: 0.45rem;
+            padding: 0.25rem 0;
+        }
+
+        .cell-swap-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 0.75rem;
+            padding: 0.68rem 0.9rem;
+            border-radius: 10px;
+            border: 1px solid #e2e8f0;
+            background: #ffffff;
+            flex-wrap: wrap;
+        }
+
+        .cell-swap-row.is-safe {
+            border-color: #86efac;
+            background: #f0fdf4;
+        }
+
+        .cell-swap-row.is-conflict {
+            border-color: #fecaca;
+            background: #fef2f2;
+            opacity: 0.8;
+        }
+
+        @media (max-width: 640px) {
+            .cell-staff-option,
+            .cell-swap-row {
+                flex-direction: column;
+                align-items: flex-start;
+            }
         }
 
         /* Syllabus Form */
@@ -1357,11 +1518,25 @@
             padding: clamp(1rem, 3vw, 2rem);
             overflow-y: auto;
             -webkit-overflow-scrolling: touch;
-            background:
-                radial-gradient(circle at 16% 18%, rgba(31, 64, 55, 0.65) 0%, transparent 48%),
-                radial-gradient(circle at 84% 84%, rgba(73, 50, 64, 0.65) 0%, transparent 50%),
-                linear-gradient(155deg, #000000 0%, #050807 50%, #070406 100%);
+            background-color: #020308;
+            background-image:
+                radial-gradient(circle at 16% 18%, rgba(14, 165, 233, 0.34) 0%, rgba(34, 211, 238, 0.14) 24%, transparent 52%),
+                radial-gradient(circle at 84% 82%, rgba(147, 51, 234, 0.36) 0%, rgba(236, 72, 153, 0.16) 24%, transparent 52%),
+                radial-gradient(circle at 50% 50%, rgba(79, 70, 229, 0.14) 0%, transparent 65%),
+                linear-gradient(rgba(148, 163, 184, 0.04) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(148, 163, 184, 0.04) 1px, transparent 1px);
+            background-size: 100% 100%, 100% 100%, 100% 100%, 42px 42px, 42px 42px;
+            animation: welcomeBgPulse 8s ease-in-out infinite alternate;
             transition: opacity 0.35s ease, visibility 0.35s ease;
+        }
+
+        @keyframes welcomeBgPulse {
+            0% {
+                background-position: 0% 0%, 0% 0%, 50% 50%, 0 0, 0 0;
+            }
+            100% {
+                background-position: 6% 4%, -6% -4%, 50% 50%, 0 0, 0 0;
+            }
         }
 
         #welcome-splash-screen.welcome-hiding {
@@ -1371,29 +1546,61 @@
         }
 
         .welcome-card {
+            position: relative;
             margin: auto;
             width: 100%;
-            max-width: 780px;
-            background: linear-gradient(160deg, rgba(10, 14, 13, 0.94) 0%, rgba(12, 8, 11, 0.94) 100%);
-            border: 1px solid rgba(31, 64, 55, 0.75);
-            border-radius: 24px;
-            padding: clamp(1.5rem, 4vw, 2.75rem) clamp(1.25rem, 4vw, 2.75rem);
+            max-width: 790px;
+            background: linear-gradient(155deg, rgba(8, 12, 26, 0.94) 0%, rgba(15, 10, 32, 0.95) 100%);
+            border: 1.5px solid rgba(34, 211, 238, 0.42);
+            border-radius: 26px;
+            padding: clamp(1.2rem, 2.6vw, 2.05rem) clamp(1.25rem, 4vw, 2.65rem);
             box-shadow:
-                0 28px 65px -12px rgba(0, 0, 0, 0.9),
-                0 0 42px -8px rgba(31, 64, 55, 0.4),
-                0 0 42px -8px rgba(73, 50, 64, 0.38),
-                0 0 0 1px rgba(73, 50, 64, 0.45) inset;
-            backdrop-filter: blur(18px);
-            -webkit-backdrop-filter: blur(18px);
+                0 28px 65px -12px rgba(0, 0, 0, 0.95),
+                0 0 30px rgba(14, 165, 233, 0.32),
+                0 0 42px rgba(147, 51, 234, 0.34),
+                0 0 18px rgba(34, 211, 238, 0.2),
+                0 0 0 1px rgba(168, 85, 247, 0.25) inset;
+            backdrop-filter: blur(20px);
+            -webkit-backdrop-filter: blur(20px);
             text-align: center;
             color: #f8fafc;
-            animation: welcomeFadeInUp 0.45s cubic-bezier(0.16, 1, 0.3, 1);
+            overflow: hidden;
+            animation: welcomeFadeInUp 0.55s cubic-bezier(0.16, 1, 0.3, 1), welcomeCardNeon 5s ease-in-out infinite alternate;
+        }
+
+        .welcome-card::before {
+            content: "";
+            position: absolute;
+            top: 0;
+            left: 12%;
+            right: 12%;
+            height: 2.5px;
+            background: linear-gradient(90deg, transparent, #22d3ee, #6366f1, #ec4899, transparent);
+            box-shadow: 0 0 14px rgba(34, 211, 238, 0.88), 0 0 18px rgba(236, 72, 153, 0.72);
+            opacity: 0.95;
+        }
+
+        @keyframes welcomeCardNeon {
+            0% {
+                border-color: rgba(34, 211, 238, 0.48);
+                box-shadow:
+                    0 28px 65px -12px rgba(0, 0, 0, 0.95),
+                    0 0 28px rgba(34, 211, 238, 0.26),
+                    0 0 42px rgba(79, 70, 229, 0.42);
+            }
+            100% {
+                border-color: rgba(192, 132, 252, 0.52);
+                box-shadow:
+                    0 28px 65px -12px rgba(0, 0, 0, 0.95),
+                    0 0 32px rgba(99, 102, 241, 0.45),
+                    0 0 38px rgba(236, 72, 153, 0.28);
+            }
         }
 
         @keyframes welcomeFadeInUp {
             from {
                 opacity: 0;
-                transform: translateY(16px) scale(0.985);
+                transform: translateY(18px) scale(0.98);
             }
             to {
                 opacity: 1;
@@ -1402,20 +1609,32 @@
         }
 
         .welcome-crest {
-            width: 96px;
-            height: 96px;
-            margin: 0 auto 1.1rem;
-            padding: 6px;
-            border-radius: 20px;
+            width: 86px;
+            height: 86px;
+            margin: 0 auto 0.85rem;
+            padding: 5px;
+            border-radius: 22px;
             background: #ffffff;
-            border: 2px solid rgba(31, 64, 55, 0.85);
+            border: 2px solid rgba(34, 211, 238, 0.78);
             display: flex;
             align-items: center;
             justify-content: center;
             box-shadow:
-                0 12px 28px rgba(0, 0, 0, 0.75),
-                0 0 24px rgba(31, 64, 55, 0.55);
+                0 0 20px rgba(34, 211, 238, 0.48),
+                0 0 34px rgba(147, 51, 234, 0.42);
             overflow: hidden;
+            animation: welcomeCrestGlow 3.2s ease-in-out infinite alternate;
+        }
+
+        @keyframes welcomeCrestGlow {
+            0% {
+                transform: translateY(0px);
+                box-shadow: 0 0 18px rgba(34, 211, 238, 0.52), 0 0 32px rgba(79, 70, 229, 0.65);
+            }
+            100% {
+                transform: translateY(-3px);
+                box-shadow: 0 0 24px rgba(96, 165, 250, 0.62), 0 0 38px rgba(236, 72, 153, 0.52);
+            }
         }
 
         .welcome-college-logo {
@@ -1435,15 +1654,25 @@
             line-height: 1.22;
             letter-spacing: -0.02em;
             color: #ffffff;
-            text-shadow: 0 2px 18px rgba(31, 64, 55, 0.55);
+            text-shadow:
+                0 0 20px rgba(34, 211, 238, 0.3),
+                0 2px 18px rgba(79, 70, 229, 0.65);
         }
 
         .welcome-divider {
-            width: 110px;
+            width: 140px;
             height: 4px;
             margin: 0 auto 1rem;
             border-radius: 999px;
-            background: linear-gradient(90deg, #1f4037 0%, #6ee7b7 50%, #493240 100%);
+            background: linear-gradient(90deg, #0ea5e9, #22d3ee, #6366f1, #ec4899, #8b5cf6);
+            background-size: 200% auto;
+            box-shadow: 0 0 14px rgba(34, 211, 238, 0.65), 0 0 16px rgba(236, 72, 153, 0.45);
+            animation: welcomeNeonFlow 4s linear infinite;
+        }
+
+        @keyframes welcomeNeonFlow {
+            0% { background-position: 0% center; }
+            100% { background-position: 200% center; }
         }
 
         .welcome-project-name {
@@ -1451,14 +1680,17 @@
             text-align: center;
             margin: 0 0 0.9rem;
             font-family: 'Outfit', 'Plus Jakarta Sans', sans-serif;
-            font-size: clamp(1.42rem, 3.1vw, 2.05rem);
+            font-size: clamp(1.42rem, 3.1vw, 2.08rem);
             font-weight: 800;
             line-height: 1.25;
-            letter-spacing: 0.01em;
-            background: linear-gradient(135deg, #a7f3d0 0%, #ffffff 52%, #e9d5ff 100%);
+            letter-spacing: 0.015em;
+            background: linear-gradient(90deg, #22d3ee 0%, #60a5fa 28%, #ffffff 52%, #e879f9 78%, #22d3ee 100%);
+            background-size: 200% auto;
             -webkit-background-clip: text;
             -webkit-text-fill-color: transparent;
             background-clip: text;
+            filter: drop-shadow(0 0 12px rgba(34, 211, 238, 0.28));
+            animation: welcomeNeonFlow 6s linear infinite;
         }
 
         .welcome-author {
@@ -1468,40 +1700,55 @@
             align-items: center;
             justify-content: center;
             gap: 0.45rem 0.65rem;
-            padding: 0.55rem 1.25rem;
+            padding: 0.58rem 1.3rem;
             border-radius: 999px;
-            background: linear-gradient(135deg, rgba(31, 64, 55, 0.55) 0%, rgba(73, 50, 64, 0.62) 100%);
-            border: 1px solid rgba(167, 243, 208, 0.28);
-            box-shadow: 0 8px 22px rgba(0, 0, 0, 0.45);
+            background: linear-gradient(135deg, rgba(14, 165, 233, 0.28) 0%, rgba(79, 70, 229, 0.42) 52%, rgba(147, 51, 234, 0.36) 100%);
+            border: 1px solid rgba(34, 211, 238, 0.5);
+            box-shadow:
+                0 8px 22px rgba(0, 0, 0, 0.65),
+                0 0 18px rgba(34, 211, 238, 0.22),
+                0 0 18px rgba(168, 85, 247, 0.2);
             font-family: 'Outfit', 'Plus Jakarta Sans', sans-serif;
             font-size: clamp(0.92rem, 1.7vw, 1.05rem);
             font-weight: 600;
             color: #e2e8f0;
             letter-spacing: 0.02em;
+            transition: transform 0.25s ease, box-shadow 0.25s ease;
+        }
+
+        .welcome-author:hover {
+            transform: translateY(-1px);
+            box-shadow:
+                0 10px 26px rgba(0, 0, 0, 0.75),
+                0 0 22px rgba(34, 211, 238, 0.4),
+                0 0 22px rgba(236, 72, 153, 0.32);
         }
 
         .welcome-author-name {
             color: #ffffff;
             font-weight: 800;
+            text-shadow: 0 0 10px rgba(34, 211, 238, 0.45);
         }
 
         .welcome-author-batch {
-            padding: 0.2rem 0.65rem;
+            padding: 0.22rem 0.72rem;
             border-radius: 999px;
-            background: rgba(0, 0, 0, 0.45);
-            border: 1px solid rgba(255, 255, 255, 0.16);
-            color: #a7f3d0;
+            background: rgba(2, 6, 23, 0.72);
+            border: 1px solid rgba(34, 211, 238, 0.58);
+            color: #67e8f9;
             font-weight: 700;
             font-size: 0.9em;
+            box-shadow: 0 0 10px rgba(34, 211, 238, 0.26);
         }
 
         .welcome-thanks-box {
             margin: 0 auto 1.25rem;
-            max-width: 520px;
+            max-width: 530px;
             padding: 1.05rem 1.25rem;
-            border-radius: 16px;
-            background: linear-gradient(145deg, rgba(31, 64, 55, 0.24) 0%, rgba(73, 50, 64, 0.24) 100%);
-            border: 1px solid rgba(73, 50, 64, 0.65);
+            border-radius: 18px;
+            background: linear-gradient(145deg, rgba(14, 165, 233, 0.12) 0%, rgba(99, 102, 241, 0.14) 50%, rgba(168, 85, 247, 0.14) 100%);
+            border: 1px solid rgba(129, 140, 248, 0.4);
+            box-shadow: 0 0 24px rgba(79, 70, 229, 0.2) inset;
             text-align: left;
         }
 
@@ -1511,7 +1758,8 @@
             font-weight: 700;
             text-transform: uppercase;
             letter-spacing: 0.08em;
-            color: #a7f3d0;
+            color: #67e8f9;
+            text-shadow: 0 0 10px rgba(34, 211, 238, 0.42);
             display: flex;
             align-items: center;
             gap: 0.45rem;
@@ -1523,63 +1771,127 @@
             list-style: none;
             display: flex;
             flex-direction: column;
-            gap: 0.45rem;
+            gap: 0.5rem;
         }
 
         .welcome-thanks-list li {
             font-size: clamp(0.92rem, 1.5vw, 1rem);
             font-weight: 500;
-            color: #f1f5f9;
+            color: #f8fafc;
             line-height: 1.45;
-            padding: 0.4rem 0.7rem;
+            padding: 0.45rem 0.8rem;
             border-radius: 10px;
-            background: rgba(0, 0, 0, 0.48);
-            border-left: 3px solid #1f4037;
+            background: rgba(2, 6, 23, 0.68);
+            border: 1px solid rgba(148, 163, 184, 0.14);
+            border-left: 3px solid #22d3ee;
+            transition: transform 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+        }
+
+        .welcome-thanks-list li:nth-child(2) {
+            border-left-color: #6366f1;
+        }
+
+        .welcome-thanks-list li:nth-child(3) {
+            border-left-color: #ec4899;
+        }
+
+        .welcome-thanks-list li:hover {
+            transform: translateX(4px);
+            box-shadow: 0 0 16px rgba(34, 211, 238, 0.25);
         }
 
         .welcome-dept-note {
-            margin: 0 auto 1.5rem;
+            margin: 0 auto 1.15rem;
             max-width: 580px;
-            padding: 0.75rem 1rem;
+            padding: 0.72rem 1rem;
             border-radius: 12px;
-            background: rgba(31, 64, 55, 0.26);
-            border: 1px solid rgba(31, 64, 55, 0.85);
-            color: #d1fae5;
+            background: linear-gradient(90deg, rgba(14, 165, 233, 0.16), rgba(79, 70, 229, 0.18), rgba(236, 72, 153, 0.14));
+            border: 1px solid rgba(99, 102, 241, 0.5);
+            color: #e0f2fe;
             font-size: clamp(0.88rem, 1.5vw, 0.98rem);
             font-weight: 600;
             line-height: 1.45;
+            box-shadow: 0 0 18px rgba(79, 70, 229, 0.26);
         }
 
         .welcome-continue-btn {
+            position: relative;
+            overflow: hidden;
             display: inline-flex;
             align-items: center;
             justify-content: center;
-            gap: 0.65rem;
-            padding: 0.92rem 2.35rem;
-            border: 1px solid rgba(255, 255, 255, 0.22);
-            border-radius: 14px;
-            background: linear-gradient(135deg, #1f4037 0%, #493240 100%);
+            gap: 0.7rem;
+            padding: 0.95rem 2.55rem;
+            border: 1.5px solid rgba(34, 211, 238, 0.72);
+            border-radius: 15px;
+            background: linear-gradient(135deg, #0284c7 0%, #4f46e5 50%, #9333ea 100%);
+            background-size: 165% 165%;
             color: #ffffff;
             font-family: 'Plus Jakarta Sans', sans-serif;
-            font-size: 1.05rem;
-            font-weight: 700;
+            font-size: 1.06rem;
+            font-weight: 800;
+            letter-spacing: 0.03em;
             cursor: pointer;
             box-shadow:
-                0 12px 28px rgba(0, 0, 0, 0.65),
-                0 0 22px rgba(31, 64, 55, 0.45);
-            transition: transform 0.18s ease, box-shadow 0.18s ease, filter 0.18s ease;
+                0 10px 26px rgba(0, 0, 0, 0.75),
+                0 0 18px rgba(34, 211, 238, 0.38),
+                0 0 26px rgba(147, 51, 234, 0.34);
+            animation: continueBtnPulse 2.8s ease-in-out infinite;
+            transition: transform 0.24s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.24s ease, border-color 0.24s ease, background-position 0.35s ease;
+        }
+
+        .welcome-continue-btn::before {
+            content: "";
+            position: absolute;
+            top: 0;
+            left: -120%;
+            width: 75%;
+            height: 100%;
+            background: linear-gradient(115deg, transparent 0%, rgba(255, 255, 255, 0.42) 50%, transparent 100%);
+            transform: skewX(-22deg);
+            transition: left 0.55s ease;
+            pointer-events: none;
+        }
+
+        .welcome-continue-btn i {
+            transition: transform 0.24s cubic-bezier(0.16, 1, 0.3, 1);
+        }
+
+        @keyframes continueBtnPulse {
+            0%, 100% {
+                box-shadow:
+                    0 10px 26px rgba(0, 0, 0, 0.75),
+                    0 0 16px rgba(34, 211, 238, 0.38),
+                    0 0 24px rgba(147, 51, 234, 0.3);
+            }
+            50% {
+                box-shadow:
+                    0 10px 28px rgba(0, 0, 0, 0.8),
+                    0 0 26px rgba(34, 211, 238, 0.58),
+                    0 0 36px rgba(236, 72, 153, 0.45);
+            }
         }
 
         .welcome-continue-btn:hover {
-            transform: translateY(-2px);
+            transform: translateY(-3px) scale(1.04);
+            background-position: 100% 50%;
+            border-color: #f472b6;
             box-shadow:
-                0 16px 34px rgba(0, 0, 0, 0.75),
-                0 0 28px rgba(73, 50, 64, 0.65);
-            filter: brightness(1.14);
+                0 16px 36px rgba(0, 0, 0, 0.85),
+                0 0 26px rgba(34, 211, 238, 0.76),
+                0 0 44px rgba(236, 72, 153, 0.64);
+        }
+
+        .welcome-continue-btn:hover::before {
+            left: 145%;
+        }
+
+        .welcome-continue-btn:hover i {
+            transform: translateX(6px);
         }
 
         .welcome-continue-btn:active {
-            transform: translateY(0);
+            transform: translateY(0) scale(0.99);
         }
 
         @media (max-width: 640px) {
@@ -2266,11 +2578,14 @@
 
             <!-- 5. TIMETABLE TAB -->
             <div id="tab-timetable" class="tab-content">
-                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:1rem;">
+                <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.65rem; margin-bottom:1rem;">
                     <h2>
                         <i class="fa-solid fa-calendar-days"></i> Generated Timetable
-                        <span id="timetable-term-badge" class="badge badge-cyan" style="margin-left:1rem; font-size:0.9rem;">Odd Semesters</span>
+                        <span id="timetable-term-badge" class="badge badge-cyan" style="margin-left:0.75rem; font-size:0.9rem;">Odd Semesters</span>
                     </h2>
+                    <span class="badge" style="background:#eef2ff; color:var(--primary-color); border:1px solid #c7d2fe; font-size:0.82rem; padding:0.4rem 0.8rem;">
+                        <i class="fa-solid fa-hand-pointer"></i> Click any cell to check Free Staff &amp; safely edit/swap
+                    </span>
                 </div>
 
                 <div class="timetable-controls">
@@ -2303,6 +2618,7 @@
                     <div id="timetable-summary-info"></div>
 
                     <div class="download-btns" style="display:flex; flex-wrap:wrap; gap:8px;">
+                        <button class="btn btn-secondary" id="btn-undo-tt-edit" onclick="undoLastTimetableEdit()" style="display:none; border-color:#f59e0b; color:#b45309; background:#fffbeb;" title="Undo last manual cell edit or swap"><i class="fa-solid fa-rotate-left"></i> Undo Edit (<span id="undo-tt-count">0</span>)</button>
                         <button class="btn btn-primary" onclick="downloadTimetable('pdf', false)" title="Download PDF for currently selected staff or class"><i class="fa-solid fa-file-pdf"></i> PDF (Selected)</button>
                         <button class="btn btn-secondary" onclick="downloadTimetable('pdf', true)" title="Download full PDF for all staff or classes"><i class="fa-solid fa-file-pdf"></i> PDF (All)</button>
                         <button class="btn btn-secondary" onclick="downloadTimetable('excel', true)" title="Download Excel workbook"><i class="fa-solid fa-file-excel"></i> Excel (All)</button>
@@ -2769,6 +3085,96 @@
         </div>
     </div>
 
+    <!-- MODAL: EDIT TIMETABLE CELL & LIVE STAFF AVAILABILITY -->
+    <div class="modal" id="modal-edit-timetable-cell">
+        <div class="modal-content" style="max-width: 780px; width: 95%;">
+            <button class="modal-close" onclick="closeModal('modal-edit-timetable-cell')"><i class="fa-solid fa-xmark"></i></button>
+            <h3 id="cell-edit-modal-title" style="margin-bottom:0.35rem; color:var(--primary-color); display:flex; align-items:center; gap:0.55rem;">
+                <i class="fa-solid fa-pen-to-square"></i> Edit Timetable Slot &amp; Staff Availability
+            </h3>
+            <p id="cell-edit-subtitle" style="color:var(--text-muted); font-size:0.86rem; margin-bottom:0.9rem;"></p>
+
+            <!-- Current Slot & Warnings Summary -->
+            <div id="cell-edit-current-box" style="padding:0.8rem 1rem; border-radius:12px; background:#f8fafc; border:1px solid var(--border-color); margin-bottom:1rem;"></div>
+
+            <!-- Staff-view FREE hour class selector (only visible when clicking a FREE slot in Staff-wise View) -->
+            <div id="cell-edit-free-hour-panel" style="display:none;">
+                <p style="font-size:0.86rem; color:var(--text-muted); margin-bottom:0.75rem;">
+                    Select any class at this hour to edit its schedule, or review all free teachers available right now:
+                </p>
+                <div id="cell-edit-free-hour-classes" style="max-height:360px; overflow-y:auto; display:flex; flex-direction:column; gap:0.5rem;"></div>
+                <div class="form-actions" style="margin-top:1rem;">
+                    <button type="button" class="btn" onclick="closeModal('modal-edit-timetable-cell')">Close</button>
+                </div>
+            </div>
+
+            <!-- Class-slot Edit Body -->
+            <div id="cell-edit-class-panel">
+                <div class="tt-edit-tabs">
+                    <button type="button" class="tt-edit-tab-btn active" id="tt-edit-tab-assign" onclick="switchCellEditMode('assign')">
+                        <i class="fa-solid fa-user-check"></i> Assign Free Staff / Subject
+                    </button>
+                    <button type="button" class="tt-edit-tab-btn" id="tt-edit-tab-swap" onclick="switchCellEditMode('swap')">
+                        <i class="fa-solid fa-right-left"></i> Safe Swap Within Class (0 Clashes)
+                    </button>
+                </div>
+
+                <!-- MODE 1: ASSIGN FREE STAFF & SUBJECT -->
+                <div id="cell-edit-assign-pane">
+                    <div class="form-group" style="margin-bottom:0.9rem;">
+                        <label for="cell-edit-subject">Subject for This Period</label>
+                        <select id="cell-edit-subject" onchange="onCellEditSubjectChange()"></select>
+                    </div>
+
+                    <div id="cell-edit-staff-section">
+                        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.5rem; margin-bottom:0.55rem;">
+                            <label style="margin:0; font-weight:700; color:var(--text-main);">
+                                <i class="fa-solid fa-users"></i> Staff Availability at This Hour
+                            </label>
+                            <span id="cell-edit-avail-summary" class="badge badge-green" style="font-size:0.78rem;"></span>
+                        </div>
+
+                        <div style="display:flex; gap:0.65rem; align-items:center; flex-wrap:wrap; margin-bottom:0.6rem;">
+                            <input type="text" id="cell-edit-staff-search" placeholder="Search staff name, ID, or department..." oninput="renderCellEditStaffList()" style="flex:1; min-width:190px; padding:0.55rem 0.8rem; border:1px solid var(--border-color); border-radius:10px; font-size:0.86rem;">
+                            <label style="display:inline-flex; align-items:center; gap:0.4rem; font-size:0.84rem; font-weight:600; color:var(--text-main); cursor:pointer; margin:0;">
+                                <input type="checkbox" id="cell-edit-free-only" checked onchange="renderCellEditStaffList()" style="width:16px; height:16px; cursor:pointer;">
+                                <span>Show Free Staff Only</span>
+                            </label>
+                        </div>
+
+                        <div id="cell-edit-staff-list" class="cell-staff-list"></div>
+                    </div>
+
+                    <div id="cell-edit-impact-banner" style="margin-top:0.85rem; padding:0.7rem 0.9rem; border-radius:10px; font-size:0.84rem; line-height:1.45; display:none;"></div>
+
+                    <div class="form-actions" style="margin-top:1.1rem;">
+                        <button type="button" class="btn" onclick="closeModal('modal-edit-timetable-cell')">Cancel</button>
+                        <button type="button" class="btn btn-primary" id="btn-save-cell-edit" onclick="applyTimetableCellEdit()">
+                            <i class="fa-solid fa-check"></i> Save Slot Change
+                        </button>
+                    </div>
+                </div>
+
+                <!-- MODE 2: SAFE SAME-CLASS SWAP -->
+                <div id="cell-edit-swap-pane" style="display:none;">
+                    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.5rem; margin-bottom:0.75rem; padding:0.65rem 0.85rem; border-radius:10px; background:#eff6ff; border:1px solid #bfdbfe;">
+                        <span style="font-size:0.83rem; color:#1e3a8a; font-weight:500;">
+                            <i class="fa-solid fa-shield-halved"></i> Swapping keeps weekly subject hours intact and checks that neither teacher has a clash in any other class.
+                        </span>
+                        <label style="display:inline-flex; align-items:center; gap:0.4rem; font-size:0.82rem; font-weight:600; color:#1e40af; cursor:pointer; margin:0;">
+                            <input type="checkbox" id="cell-edit-safe-swaps-only" checked onchange="renderCellEditSwapList()" style="width:15px; height:15px; cursor:pointer;">
+                            <span>Safe Swaps Only</span>
+                        </label>
+                    </div>
+                    <div id="cell-edit-swap-list" class="cell-swap-list"></div>
+                    <div class="form-actions" style="margin-top:1rem;">
+                        <button type="button" class="btn" onclick="closeModal('modal-edit-timetable-cell')">Close</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <!-- JS SCRIPT -->
     <script>
         // Application State
@@ -2782,6 +3188,8 @@
         let activeTimetable = null;
         let activeTimetableOdd = null;
         let activeTimetableEven = null;
+        let timetableUndoStack = [];
+        let cellEditContext = null;
         let currentSemesterMode = "odd"; // "odd" or "even" for classes tab
         let currentTimetableTerm = "odd"; // "odd" or "even" for timetable tab
         let currentStaffFilter = "All";
@@ -4044,6 +4452,7 @@
 
             if (!newId || !name) return;
 
+            let staffSyncedSlots = 0;
             if (editMode) {
                 const idx = appData.staffs.findIndex(s => s.id === oldId);
                 if (idx !== -1) {
@@ -4052,14 +4461,27 @@
                             alert("A staff member with this ID already exists!");
                             return;
                         }
-                        // Cascade update class incharge
-                        appData.classes.forEach(cl => {
-                            if (cl.incharge === oldId) {
+                        // Cascade update class incharge, syllabi, and fixed slots
+                        (appData.classes || []).forEach(cl => {
+                            if (String(cl.incharge) === String(oldId)) {
                                 cl.incharge = newId;
+                            }
+                            ["syllabus", "even_syllabus"].forEach(tk => {
+                                (cl[tk] || []).forEach(it => {
+                                    if (String(it.staff_id) === String(oldId)) {
+                                        it.staff_id = newId;
+                                    }
+                                });
+                            });
+                        });
+                        (appData.fixed_slots || []).forEach(fs => {
+                            if (String(fs.staff_id) === String(oldId)) {
+                                fs.staff_id = newId;
                             }
                         });
                     }
                     appData.staffs[idx] = { id: newId, name, department: dept, max_hours: hours, subjects };
+                    staffSyncedSlots = syncStaffInGeneratedTimetables(oldId, newId, name);
                     logMessage(`Updated staff member details for ${name} (${newId}).`, "success");
                 }
             } else {
@@ -4119,8 +4541,25 @@
 
             closeModal('modal-staff');
             renderStaffsTable();
-            if (linkedAnyPending && typeof renderClassesTable === "function") {
-                renderClassesTable();
+            if (linkedAnyPending || (editMode && newId !== oldId)) {
+                if (typeof renderClassesTable === "function") renderClassesTable();
+                if (typeof renderFixedSlotsTable === "function") renderFixedSlotsTable();
+            }
+            if (typeof initStaffAssignmentsTab === "function") {
+                initStaffAssignmentsTab();
+            }
+            if (staffSyncedSlots > 0) {
+                const ttSelect = document.getElementById("timetable-item-select");
+                const ttViewType = document.getElementById("timetable-view-type");
+                if (ttViewType && ttViewType.value === 'staff' && ttSelect && ttSelect.value === oldId) {
+                    populateTimetableDropdown();
+                    ttSelect.value = newId;
+                } else {
+                    populateTimetableDropdown();
+                }
+                renderTimetableGrid();
+                logMessage(`Updated ${staffSyncedSlots} slot(s) in the current generated timetable without regenerating.`, "success");
+                showToast(`Updated <strong>${escapeHtmlText(name)} (${escapeHtmlText(newId)})</strong> across ${staffSyncedSlots} timetable slot(s) without regenerating!`, "success");
             }
             saveConfig();
             if (linkedAnyPending && (appData.timetable || appData.timetable_odd || appData.timetable_even)) {
@@ -4322,6 +4761,7 @@
 
             if (!newCode || !name) return;
 
+            let subjectSyncedSlots = 0;
             if (editMode) {
                 const idx = appData.subjects.findIndex(s => s.code === oldCode);
                 if (idx !== -1) {
@@ -4349,8 +4789,15 @@
                                 });
                             }
                         });
+                        // Cascade update fixed slots
+                        (appData.fixed_slots || []).forEach(fs => {
+                            if (fs.subject_code === oldCode) {
+                                fs.subject_code = newCode;
+                            }
+                        });
                     }
                     appData.subjects[idx] = { code: newCode, name, department: dept, type, semester: sem };
+                    subjectSyncedSlots = syncSubjectInGeneratedTimetables(oldCode, newCode, name, type);
                     logMessage(`Updated subject details: ${name} (${newCode}).`, "success");
                 }
             } else {
@@ -4365,6 +4812,18 @@
             closeModal('modal-subject');
             renderSubjectsTable();
             renderStaffsTable();
+            if (editMode && newCode !== oldCode) {
+                if (typeof renderClassesTable === "function") renderClassesTable();
+                if (typeof renderFixedSlotsTable === "function") renderFixedSlotsTable();
+            }
+            if (typeof initStaffAssignmentsTab === "function") {
+                initStaffAssignmentsTab();
+            }
+            if (subjectSyncedSlots > 0) {
+                renderTimetableGrid();
+                logMessage(`Updated ${subjectSyncedSlots} slot(s) in the current generated timetable without regenerating.`, "success");
+                showToast(`Updated <strong>${escapeHtmlText(newCode)} — ${escapeHtmlText(name)}</strong> across ${subjectSyncedSlots} timetable slot(s) without regenerating!`, "success");
+            }
             saveConfig();
         }
 
@@ -4831,6 +5290,7 @@
             const baseSemester = currentSemesterMode === "odd" ? semesterInputVal : semesterInputVal - 1;
             const targetYear = Math.ceil(baseSemester / 2);
 
+            let classRenamedSlots = false;
             if (editMode) {
                 const idx = appData.classes.findIndex(c => c.name === oldName);
                 if (idx !== -1) {
@@ -4850,6 +5310,12 @@
                         cl.syllabus = syllabus;
                     } else {
                         cl.even_syllabus = syllabus;
+                    }
+                    if (name !== oldName) {
+                        (appData.fixed_slots || []).forEach(fs => {
+                            if (fs.class_name === oldName) fs.class_name = name;
+                        });
+                        classRenamedSlots = syncClassInGeneratedTimetables(oldName, name);
                     }
                     logMessage(`Updated class details for ${name}.`, "success");
                 }
@@ -4890,6 +5356,18 @@
 
             closeModal('modal-class');
             renderClassesTable();
+            if (classRenamedSlots) {
+                if (typeof renderFixedSlotsTable === "function") renderFixedSlotsTable();
+                const ttSelect = document.getElementById("timetable-item-select");
+                const ttViewType = document.getElementById("timetable-view-type");
+                if (ttViewType && ttViewType.value === 'class' && ttSelect && ttSelect.value === oldName) {
+                    populateTimetableDropdown();
+                    ttSelect.value = name;
+                } else {
+                    populateTimetableDropdown();
+                }
+                renderTimetableGrid();
+            }
             saveConfig();
         }
 
@@ -6139,9 +6617,12 @@
                     activeTimetableOdd = res.timetable_odd || null;
                     activeTimetableEven = res.timetable_even || null;
                     activeTimetable = currentTimetableTerm === "odd" ? activeTimetableOdd : activeTimetableEven;
+                    timetableUndoStack = [];
+                    updateTimetableUndoButton();
                     
                     appData.timetable_odd = activeTimetableOdd;
                     appData.timetable_even = activeTimetableEven;
+                    appData.timetable = activeTimetableOdd || activeTimetableEven || null;
                     localStorage.setItem('timetable_db', JSON.stringify(appData));
 
                     // Auto-sync generated timetable state to backend
@@ -6275,6 +6756,8 @@
                 activeTimetable = null;
                 activeTimetableOdd = null;
                 activeTimetableEven = null;
+                timetableUndoStack = [];
+                updateTimetableUndoButton();
                 
                 appData.timetable = null;
                 appData.timetable_odd = null;
@@ -6307,6 +6790,7 @@
             
             // Set active timetable according to select dropdown value
             activeTimetable = currentTimetableTerm === "odd" ? activeTimetableOdd : activeTimetableEven;
+            updateTimetableUndoButton();
 
             const badge = document.getElementById("timetable-term-badge");
             if (badge) {
@@ -6427,22 +6911,30 @@
                 if (cl) {
                     const staff = appData.staffs.find(s => s.id === cl.incharge);
                     const name = staff ? staff.name : (cl.incharge || 'None');
-                    inchargeText = ` &nbsp;&nbsp;|&nbsp;&nbsp; <span class="badge badge-cyan" style="font-size:0.85rem; padding:0.4rem 0.8rem;"><i class="fa-solid fa-user-shield"></i> Class Incharge: ${name}</span>`;
+                    inchargeText = ` &nbsp;&nbsp;|&nbsp;&nbsp; <span class="badge badge-cyan" style="font-size:0.85rem; padding:0.4rem 0.8rem;"><i class="fa-solid fa-user-shield"></i> Class Incharge: ${escapeHtmlText(name)}</span>`;
                 }
-
-                // Render Class summary (complete/free indicators)
-                infoDiv.innerHTML = `
-                    <span class="badge badge-green" style="font-size:0.85rem; padding:0.4rem 0.8rem;"><i class="fa-solid fa-circle-check"></i> Timetable Complete: 30 / 30 hours</span>
-                    ${inchargeText}
-                `;
 
                 // Class-wise rendering
                 const classSchedule = activeTimetable[selectedItem];
                 if (!classSchedule) {
-                    wrapper.innerHTML = `<div style="text-align:center; padding:2rem; color:var(--danger-color);">Timetable entry missing for class: ${selectedItem}</div>`;
+                    wrapper.innerHTML = `<div style="text-align:center; padding:2rem; color:var(--danger-color);">Timetable entry missing for class: ${escapeHtmlText(selectedItem)}</div>`;
                     return;
                 }
 
+                let occupiedHours = 0;
+                for (let d = 0; d < 6; d++) {
+                    for (let p = 0; p < 5; p++) {
+                        if (classSchedule[d] && classSchedule[d][p]) occupiedHours++;
+                    }
+                }
+
+                // Render Class summary (complete/free indicators)
+                infoDiv.innerHTML = `
+                    <span class="badge ${occupiedHours === 30 ? 'badge-green' : 'badge-cyan'}" style="font-size:0.85rem; padding:0.4rem 0.8rem;"><i class="fa-solid fa-circle-check"></i> Scheduled: ${occupiedHours} / 30 hours</span>
+                    ${inchargeText}
+                `;
+
+                const safeClassAttr = escapeHtmlText(selectedItem);
                 for (let d = 0; d < 6; d++) {
                     html += `<div class="grid-day">${daysMap[d]}</div>`;
                     
@@ -6452,14 +6944,20 @@
                             const isLab = (slot.subject_type && (slot.subject_type.includes('Lab') || slot.subject_type.includes('Project'))) ||
                                           (slot.subject_name && slot.subject_name.toLowerCase().includes('project'));
                             html += `
-                                <div class="grid-slot ${isLab ? 'slot-lab' : ''}">
-                                    <div class="slot-subject">${slot.subject_code}</div>
-                                    <div class="slot-subname">${slot.subject_name}</div>
-                                    <div class="slot-footer"><i class="fa-solid fa-user-tie"></i> ${slot.staff_name}</div>
+                                <div class="grid-slot grid-slot-editable ${isLab ? 'slot-lab' : ''}" data-mode="class" data-class="${safeClassAttr}" data-day="${d}" data-period="${p}" onclick="handleTimetableCellClick(this)" title="Click to inspect Free Staff or safely swap this slot">
+                                    <span class="slot-edit-pill"><i class="fa-solid fa-pen"></i></span>
+                                    <div class="slot-subject">${escapeHtmlText(slot.subject_code)}</div>
+                                    <div class="slot-subname">${escapeHtmlText(slot.subject_name)}</div>
+                                    <div class="slot-footer"><i class="fa-solid fa-user-tie"></i> ${escapeHtmlText(slot.staff_name)}</div>
                                 </div>
                             `;
                         } else {
-                            html += `<div class="grid-slot slot-free">FREE</div>`;
+                            html += `
+                                <div class="grid-slot grid-slot-editable slot-free" data-mode="class" data-class="${safeClassAttr}" data-day="${d}" data-period="${p}" onclick="handleTimetableCellClick(this)" title="Click to assign a subject & Free Staff to this free slot">
+                                    <span class="slot-edit-pill"><i class="fa-solid fa-pen"></i></span>
+                                    FREE
+                                </div>
+                            `;
                         }
                     }
                 }
@@ -6515,6 +7013,7 @@
                     </span>
                 `;
 
+                const safeStaffAttr = escapeHtmlText(selectedItem);
                 for (let d = 0; d < 6; d++) {
                     html += `<div class="grid-day" style="background:#f1f5f9; border-color:var(--border-color);">${daysMap[d]}</div>`;
                     
@@ -6524,14 +7023,20 @@
                             const isLab = (slot.subjectType && (slot.subjectType.includes('Lab') || slot.subjectType.includes('Project'))) ||
                                           (slot.subjectName && slot.subjectName.toLowerCase().includes('project'));
                             html += `
-                                <div class="grid-slot ${isLab ? 'slot-lab' : ''}">
-                                    <div class="slot-class-title" style="font-size:0.95rem; font-weight:700; color:${isLab ? '#15803d' : 'var(--primary-color)'};">${slot.className}</div>
-                                    <div class="slot-subject-title" style="font-size:0.85rem; font-weight:600; color:var(--text-main); margin: 0.15rem 0; display:-webkit-box; -webkit-line-clamp:1; -webkit-box-orient:vertical; overflow:hidden; line-height:1.2;">${slot.subjectName}</div>
-                                    <div class="slot-code-title" style="font-size:0.72rem; font-weight:500; color:var(--text-muted); text-transform:uppercase; letter-spacing:0.02em;">${slot.subjectCode}</div>
+                                <div class="grid-slot grid-slot-editable ${isLab ? 'slot-lab' : ''}" data-mode="staff-occupied" data-class="${escapeHtmlText(slot.className)}" data-staff-id="${safeStaffAttr}" data-day="${d}" data-period="${p}" onclick="handleTimetableCellClick(this)" title="Click to edit or swap this class period">
+                                    <span class="slot-edit-pill"><i class="fa-solid fa-pen"></i></span>
+                                    <div class="slot-class-title" style="font-size:0.95rem; font-weight:700; color:${isLab ? '#15803d' : 'var(--primary-color)'};">${escapeHtmlText(slot.className)}</div>
+                                    <div class="slot-subject-title" style="font-size:0.85rem; font-weight:600; color:var(--text-main); margin: 0.15rem 0; display:-webkit-box; -webkit-line-clamp:1; -webkit-box-orient:vertical; overflow:hidden; line-height:1.2;">${escapeHtmlText(slot.subjectName)}</div>
+                                    <div class="slot-code-title" style="font-size:0.72rem; font-weight:500; color:var(--text-muted); text-transform:uppercase; letter-spacing:0.02em;">${escapeHtmlText(slot.subjectCode)}</div>
                                 </div>
                             `;
                         } else {
-                            html += `<div class="grid-slot slot-free">FREE</div>`;
+                            html += `
+                                <div class="grid-slot grid-slot-editable slot-free" data-mode="staff-free" data-staff-id="${safeStaffAttr}" data-day="${d}" data-period="${p}" onclick="handleTimetableCellClick(this)" title="Staff has a FREE hour — click to inspect classes at this time">
+                                    <span class="slot-edit-pill"><i class="fa-solid fa-eye"></i></span>
+                                    FREE
+                                </div>
+                            `;
                         }
                     }
                 }
@@ -6539,6 +7044,790 @@
 
             html += `</div>`;
             wrapper.innerHTML = html;
+        }
+
+        // ==============================================================================
+        // LIVE METADATA SYNC & INTERACTIVE TIMETABLE CELL EDITOR
+        // ==============================================================================
+
+        function escapeHtmlText(str) {
+            return String(str === undefined || str === null ? '' : str)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#39;');
+        }
+
+        function getStoredTimetableContainers() {
+            const set = new Set();
+            [
+                activeTimetableOdd,
+                activeTimetableEven,
+                activeTimetable,
+                appData.timetable_odd,
+                appData.timetable_even,
+                appData.timetable
+            ].forEach(tt => {
+                if (tt && typeof tt === 'object' && Object.keys(tt).length > 0) {
+                    set.add(tt);
+                }
+            });
+            return Array.from(set);
+        }
+
+        function persistLiveTimetableContainers() {
+            appData.timetable_odd = activeTimetableOdd || appData.timetable_odd || null;
+            appData.timetable_even = activeTimetableEven || appData.timetable_even || null;
+            appData.timetable = activeTimetableOdd || activeTimetableEven || appData.timetable || null;
+            activeTimetable = currentTimetableTerm === "odd" ? activeTimetableOdd : activeTimetableEven;
+        }
+
+        function syncStaffInGeneratedTimetables(oldId, newId, newName) {
+            const containers = getStoredTimetableContainers();
+            let updatedSlots = 0;
+            const oldStr = String(oldId);
+            const newStr = String(newId);
+            containers.forEach(tt => {
+                for (const className in tt) {
+                    const sched = tt[className];
+                    if (!sched) continue;
+                    for (let d = 0; d < 6; d++) {
+                        if (!sched[d]) continue;
+                        for (let p = 0; p < 5; p++) {
+                            const slot = sched[d][p];
+                            if (!slot) continue;
+                            if (String(slot.staff_id) === oldStr && String(slot.staff_id) !== 'ST_DUMMY') {
+                                slot.staff_id = newStr;
+                                slot.staff_name = newName;
+                                updatedSlots++;
+                            }
+                        }
+                    }
+                }
+            });
+            if (updatedSlots > 0) persistLiveTimetableContainers();
+            return updatedSlots;
+        }
+
+        function syncSubjectInGeneratedTimetables(oldCode, newCode, newName, newType) {
+            const containers = getStoredTimetableContainers();
+            let updatedSlots = 0;
+            const oldStr = String(oldCode);
+            const newStr = String(newCode);
+            containers.forEach(tt => {
+                for (const className in tt) {
+                    const sched = tt[className];
+                    if (!sched) continue;
+                    for (let d = 0; d < 6; d++) {
+                        if (!sched[d]) continue;
+                        for (let p = 0; p < 5; p++) {
+                            const slot = sched[d][p];
+                            if (!slot) continue;
+                            if (String(slot.subject_code) === oldStr) {
+                                slot.subject_code = newStr;
+                                slot.subject_name = newName;
+                                if (newType) slot.subject_type = newType;
+                                updatedSlots++;
+                            }
+                        }
+                    }
+                }
+            });
+            if (updatedSlots > 0) persistLiveTimetableContainers();
+            return updatedSlots;
+        }
+
+        function syncClassInGeneratedTimetables(oldClassName, newClassName) {
+            if (!oldClassName || oldClassName === newClassName) return false;
+            const containers = getStoredTimetableContainers();
+            let moved = false;
+            containers.forEach(tt => {
+                if (tt[oldClassName]) {
+                    tt[newClassName] = tt[oldClassName];
+                    delete tt[oldClassName];
+                    moved = true;
+                }
+            });
+            if (moved) persistLiveTimetableContainers();
+            return moved;
+        }
+
+        function updateTimetableUndoButton() {
+            const btn = document.getElementById("btn-undo-tt-edit");
+            const cntEl = document.getElementById("undo-tt-count");
+            if (!btn || !cntEl) return;
+            const matchingCount = timetableUndoStack.filter(item => item.term === currentTimetableTerm).length;
+            cntEl.innerText = String(matchingCount);
+            btn.style.display = matchingCount > 0 ? "inline-flex" : "none";
+        }
+
+        function pushTimetableUndoSnapshot() {
+            if (!activeTimetable) return;
+            timetableUndoStack.push({
+                term: currentTimetableTerm,
+                snapshot: JSON.parse(JSON.stringify(activeTimetable))
+            });
+            if (timetableUndoStack.length > 25) {
+                timetableUndoStack.shift();
+            }
+            updateTimetableUndoButton();
+        }
+
+        function undoLastTimetableEdit() {
+            for (let i = timetableUndoStack.length - 1; i >= 0; i--) {
+                if (timetableUndoStack[i].term === currentTimetableTerm) {
+                    const [entry] = timetableUndoStack.splice(i, 1);
+                    if (currentTimetableTerm === "odd") {
+                        activeTimetableOdd = entry.snapshot;
+                        appData.timetable_odd = activeTimetableOdd;
+                    } else {
+                        activeTimetableEven = entry.snapshot;
+                        appData.timetable_even = activeTimetableEven;
+                    }
+                    persistLiveTimetableContainers();
+                    updateTimetableUndoButton();
+                    renderTimetableGrid();
+                    saveConfig(null, "UNDO_TIMETABLE_EDIT", `Reverted manual edit on ${currentTimetableTerm} semester timetable`);
+                    showToast("Reverted last timetable edit cleanly.", "info");
+                    return;
+                }
+            }
+        }
+
+        function computeStaffAvailabilityAtSlot(timetable, d, p, excludeClassName = null) {
+            const busyAtSlot = {};
+            const weeklyHours = {};
+
+            for (const cName in (timetable || {})) {
+                const sched = timetable[cName];
+                if (!sched) continue;
+                for (let dayIdx = 0; dayIdx < 6; dayIdx++) {
+                    if (!sched[dayIdx]) continue;
+                    for (let perIdx = 0; perIdx < 5; perIdx++) {
+                        const slot = sched[dayIdx][perIdx];
+                        if (!slot || !slot.staff_id || String(slot.staff_id) === 'ST_DUMMY') continue;
+                        const sId = String(slot.staff_id);
+                        weeklyHours[sId] = (weeklyHours[sId] || 0) + 1;
+                        if (dayIdx === d && perIdx === p && cName !== excludeClassName) {
+                            busyAtSlot[sId] = {
+                                className: cName,
+                                subject_code: slot.subject_code,
+                                subject_name: slot.subject_name
+                            };
+                        }
+                    }
+                }
+            }
+            return { busyAtSlot, weeklyHours };
+        }
+
+        function isStaffBusyInOtherClass(timetable, staffId, d, p, excludeClassName) {
+            if (!staffId || String(staffId) === 'ST_DUMMY') return null;
+            const sId = String(staffId);
+            for (const cName in (timetable || {})) {
+                if (cName === excludeClassName) continue;
+                const slot = timetable[cName]?.[d]?.[p];
+                if (slot && String(slot.staff_id) === sId) {
+                    return {
+                        className: cName,
+                        subject_code: slot.subject_code,
+                        subject_name: slot.subject_name
+                    };
+                }
+            }
+            return null;
+        }
+
+        function handleTimetableCellClick(el) {
+            if (!activeTimetable || !el) return;
+            const mode = el.dataset.mode;
+            const d = parseInt(el.dataset.day, 10);
+            const p = parseInt(el.dataset.period, 10);
+            if (isNaN(d) || isNaN(p)) return;
+
+            if (mode === 'staff-free') {
+                openStaffFreeHourOverview(el.dataset.staffId || '', d, p);
+            } else {
+                const className = el.dataset.class || '';
+                const staffIdHint = (mode === 'staff-occupied') ? (el.dataset.staffId || null) : null;
+                if (className) {
+                    openTimetableCellEditor(className, d, p, staffIdHint);
+                }
+            }
+        }
+
+        function openStaffFreeHourOverview(staffId, d, p) {
+            const modal = document.getElementById("modal-edit-timetable-cell");
+            if (!modal || !activeTimetable) return;
+
+            const staffObj = appData.staffs.find(s => String(s.id) === String(staffId));
+            const staffLabel = staffObj ? `${staffObj.name} (${staffObj.id})` : staffId;
+            const dayName = daysMapName[d] || `Day ${d + 1}`;
+            const periodLabel = periodMapName[p] || `Period ${p + 1}`;
+
+            document.getElementById("cell-edit-modal-title").innerHTML =
+                `<i class="fa-solid fa-clock"></i> Free Hour Availability — ${escapeHtmlText(dayName)}, ${escapeHtmlText(periodLabel)}`;
+            document.getElementById("cell-edit-subtitle").innerText =
+                `${currentTimetableTerm === 'odd' ? 'Odd Semester' : 'Even Semester'} | Viewing classes while ${staffLabel} is FREE`;
+
+            const avail = computeStaffAvailabilityAtSlot(activeTimetable, d, p, null);
+            const totalStaff = appData.staffs.length;
+            const busyCount = Object.keys(avail.busyAtSlot).length;
+            const freeCount = Math.max(0, totalStaff - busyCount);
+
+            document.getElementById("cell-edit-current-box").innerHTML = `
+                <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.6rem;">
+                    <div>
+                        <span class="badge badge-green" style="font-size:0.82rem;"><i class="fa-solid fa-circle-check"></i> ${escapeHtmlText(staffLabel)} is FREE during this period</span>
+                    </div>
+                    <span class="badge badge-cyan" style="font-size:0.8rem;">College-wide at this hour: ${freeCount} Free / ${busyCount} Busy</span>
+                </div>
+            `;
+
+            document.getElementById("cell-edit-free-hour-panel").style.display = "block";
+            document.getElementById("cell-edit-class-panel").style.display = "none";
+
+            const listEl = document.getElementById("cell-edit-free-hour-classes");
+            const classNames = Object.keys(activeTimetable).sort();
+            let html = '';
+            classNames.forEach(cName => {
+                const slot = activeTimetable[cName]?.[d]?.[p];
+                const slotLabel = slot
+                    ? `<strong>${escapeHtmlText(slot.subject_code)}</strong> — ${escapeHtmlText(slot.subject_name)} <span style="color:var(--text-muted);">(${escapeHtmlText(slot.staff_name)})</span>`
+                    : `<span style="color:#64748b; font-style:italic;">FREE SLOT</span>`;
+                html += `
+                    <div class="cell-swap-row">
+                        <div style="min-width:0; flex:1;">
+                            <div style="font-weight:700; color:var(--text-main); font-size:0.9rem;">${escapeHtmlText(cName)}</div>
+                            <div style="font-size:0.82rem; margin-top:0.15rem;">${slotLabel}</div>
+                        </div>
+                        <button type="button" class="btn btn-primary" style="padding:0.42rem 0.85rem; font-size:0.8rem; white-space:nowrap;"
+                            data-class="${escapeHtmlText(cName)}" data-day="${d}" data-period="${p}" data-staff-id="${escapeHtmlText(staffId)}"
+                            onclick="openTimetableCellEditor(this.dataset.class, parseInt(this.dataset.day, 10), parseInt(this.dataset.period, 10), this.dataset.staffId)">
+                            <i class="fa-solid fa-pen"></i> Edit Slot
+                        </button>
+                    </div>
+                `;
+            });
+            listEl.innerHTML = html || `<div style="text-align:center; padding:1.5rem; color:var(--text-muted);">No classes found in current timetable.</div>`;
+            modal.classList.add("active");
+        }
+
+        function openTimetableCellEditor(className, d, p, preselectStaffId = null) {
+            const modal = document.getElementById("modal-edit-timetable-cell");
+            if (!modal || !activeTimetable || !activeTimetable[className]) return;
+
+            const currentSlot = activeTimetable[className]?.[d]?.[p] || null;
+            const dayName = daysMapName[d] || `Day ${d + 1}`;
+            const periodLabel = periodMapName[p] || `Period ${p + 1}`;
+
+            const avail = computeStaffAvailabilityAtSlot(activeTimetable, d, p, className);
+            let initialStaffId = currentSlot ? String(currentSlot.staff_id || 'ST_DUMMY') : 'ST_DUMMY';
+            if (preselectStaffId && !avail.busyAtSlot[String(preselectStaffId)]) {
+                initialStaffId = String(preselectStaffId);
+            }
+
+            cellEditContext = {
+                className,
+                d,
+                p,
+                term: currentTimetableTerm,
+                selectedStaffId: initialStaffId,
+                mode: 'assign'
+            };
+
+            document.getElementById("cell-edit-free-hour-panel").style.display = "none";
+            document.getElementById("cell-edit-class-panel").style.display = "block";
+            document.getElementById("cell-edit-modal-title").innerHTML =
+                `<i class="fa-solid fa-pen-to-square"></i> Edit Slot — ${escapeHtmlText(className)}`;
+            document.getElementById("cell-edit-subtitle").innerText =
+                `${currentTimetableTerm === 'odd' ? 'Odd Semester' : 'Even Semester'} | ${dayName} • ${periodLabel}`;
+
+            // Check if this cell matches any pinned Fixed Slot
+            const matchingPin = (appData.fixed_slots || []).find(fs =>
+                parseInt(fs.day, 10) === d &&
+                parseInt(fs.period, 10) === p &&
+                (fs.term === 'all' || !fs.term || fs.term === currentTimetableTerm) &&
+                (fs.class_name === className || fs.class_name === 'ALL')
+            );
+
+            const currentDesc = currentSlot
+                ? `<strong>${escapeHtmlText(currentSlot.subject_code)}</strong> — ${escapeHtmlText(currentSlot.subject_name)} <span class="badge ${(currentSlot.subject_type || '').includes('Lab') ? 'badge-green' : 'badge-cyan'}" style="font-size:0.74rem; margin-left:0.35rem;">${escapeHtmlText(currentSlot.subject_type || 'Theory')}</span><br><span style="font-size:0.84rem; color:var(--primary-color); font-weight:600;"><i class="fa-solid fa-user-tie"></i> ${escapeHtmlText(currentSlot.staff_name)} (${escapeHtmlText(currentSlot.staff_id)})</span>`
+                : `<span style="color:#64748b; font-style:italic; font-weight:600;">Currently FREE (No class scheduled)</span>`;
+
+            const pinHtml = matchingPin
+                ? `<div style="margin-top:0.5rem; font-size:0.8rem; color:#92400e; background:#fffbeb; border:1px solid #fcd34d; padding:0.4rem 0.65rem; border-radius:8px;"><i class="fa-solid fa-lock"></i> <strong>Fixed Slot Notice:</strong> This period has a locked rule in Fixed Slots.</div>`
+                : '';
+
+            document.getElementById("cell-edit-current-box").innerHTML = `
+                <div style="font-size:0.76rem; font-weight:700; text-transform:uppercase; color:var(--text-muted); margin-bottom:0.25rem;">Current Allocation</div>
+                <div style="font-size:0.92rem; color:var(--text-main); line-height:1.45;">${currentDesc}</div>
+                ${pinHtml}
+            `;
+
+            // Populate Subject Dropdown
+            const subSelect = document.getElementById("cell-edit-subject");
+            const clObj = appData.classes.find(c => c.name === className);
+            const termSyllabus = clObj ? (currentTimetableTerm === 'odd' ? (clObj.syllabus || []) : (clObj.even_syllabus || [])) : [];
+            const syllabusCodes = new Set();
+            const syllabusHoursMap = {};
+            termSyllabus.forEach(item => {
+                syllabusCodes.add(item.subject_code);
+                syllabusHoursMap[item.subject_code] = (syllabusHoursMap[item.subject_code] || 0) + (item.hours || 0);
+            });
+
+            let subHtml = '';
+            if (syllabusCodes.size > 0) {
+                subHtml += `<optgroup label="This Class Syllabus (${currentTimetableTerm.toUpperCase()})">`;
+                Array.from(syllabusCodes).forEach(code => {
+                    const sObj = appData.subjects.find(s => s.code === code);
+                    const sName = sObj ? sObj.name : code;
+                    subHtml += `<option value="${escapeHtmlText(code)}">${escapeHtmlText(code)} — ${escapeHtmlText(sName)} (${syllabusHoursMap[code]}h)</option>`;
+                });
+                subHtml += `</optgroup>`;
+            }
+
+            subHtml += `<optgroup label="Dummy / Free Period">
+                <option value="DUMMY_SS">DUMMY_SS — Self-Study</option>
+                <option value="DUMMY_LB">DUMMY_LB — Library</option>
+                <option value="DUMMY_SM">DUMMY_SM — Seminar</option>
+                <option value="__FREE__">FREE — Empty Free Slot</option>
+            </optgroup>`;
+
+            const otherSubjects = appData.subjects.filter(s => !syllabusCodes.has(s.code));
+            if (otherSubjects.length > 0) {
+                subHtml += `<optgroup label="All Other College Subjects">`;
+                otherSubjects.forEach(s => {
+                    subHtml += `<option value="${escapeHtmlText(s.code)}">${escapeHtmlText(s.code)} — ${escapeHtmlText(s.name)} (${escapeHtmlText(s.department || '')})</option>`;
+                });
+                subHtml += `</optgroup>`;
+            }
+
+            subSelect.innerHTML = subHtml;
+            subSelect.value = currentSlot ? currentSlot.subject_code : '__FREE__';
+            if (currentSlot && subSelect.value !== currentSlot.subject_code) {
+                const extraOpt = document.createElement('option');
+                extraOpt.value = currentSlot.subject_code;
+                extraOpt.innerText = `${currentSlot.subject_code} — ${currentSlot.subject_name}`;
+                subSelect.insertBefore(extraOpt, subSelect.firstChild);
+                subSelect.value = currentSlot.subject_code;
+            }
+
+            document.getElementById("cell-edit-staff-search").value = '';
+            document.getElementById("cell-edit-free-only").checked = true;
+            document.getElementById("cell-edit-safe-swaps-only").checked = true;
+
+            switchCellEditMode('assign');
+            onCellEditSubjectChange();
+            modal.classList.add("active");
+        }
+
+        function switchCellEditMode(mode) {
+            if (!cellEditContext) return;
+            cellEditContext.mode = mode;
+            const btnAssign = document.getElementById("tt-edit-tab-assign");
+            const btnSwap = document.getElementById("tt-edit-tab-swap");
+            const paneAssign = document.getElementById("cell-edit-assign-pane");
+            const paneSwap = document.getElementById("cell-edit-swap-pane");
+
+            btnAssign.classList.toggle("active", mode === 'assign');
+            btnSwap.classList.toggle("active", mode === 'swap');
+            paneAssign.style.display = mode === 'assign' ? "block" : "none";
+            paneSwap.style.display = mode === 'swap' ? "block" : "none";
+
+            if (mode === 'swap') {
+                renderCellEditSwapList();
+            } else {
+                renderCellEditStaffList();
+                renderCellEditImpactBanner();
+            }
+        }
+
+        function onCellEditSubjectChange() {
+            const subCode = document.getElementById("cell-edit-subject").value;
+            const staffSection = document.getElementById("cell-edit-staff-section");
+            if (subCode === '__FREE__') {
+                staffSection.style.display = "none";
+            } else {
+                staffSection.style.display = "block";
+                if (subCode.startsWith('DUMMY_')) {
+                    cellEditContext.selectedStaffId = 'ST_DUMMY';
+                }
+                renderCellEditStaffList();
+            }
+            renderCellEditImpactBanner();
+        }
+
+        function selectCellEditStaff(staffId) {
+            if (!cellEditContext) return;
+            cellEditContext.selectedStaffId = String(staffId);
+            renderCellEditStaffList();
+            renderCellEditImpactBanner();
+        }
+
+        function renderCellEditStaffList() {
+            if (!cellEditContext || !activeTimetable) return;
+            const { className, d, p, selectedStaffId } = cellEditContext;
+            const subCode = document.getElementById("cell-edit-subject").value;
+            const query = (document.getElementById("cell-edit-staff-search").value || '').trim().toLowerCase();
+            const freeOnly = document.getElementById("cell-edit-free-only").checked;
+            const listEl = document.getElementById("cell-edit-staff-list");
+            const availBadge = document.getElementById("cell-edit-avail-summary");
+
+            const avail = computeStaffAvailabilityAtSlot(activeTimetable, d, p, className);
+            const clObj = appData.classes.find(c => c.name === className);
+            const classDept = clObj ? (clObj.department || '') : '';
+
+            let freeCount = 0;
+            let busyCount = 0;
+            appData.staffs.forEach(s => {
+                if (avail.busyAtSlot[String(s.id)]) busyCount++;
+                else freeCount++;
+            });
+
+            if (availBadge) {
+                availBadge.innerText = `${freeCount} Free / ${busyCount} Busy at this hour`;
+            }
+
+            // Build sorted staff items
+            const staffEntries = appData.staffs.map(s => {
+                const sId = String(s.id);
+                const busyInfo = avail.busyAtSlot[sId] || null;
+                const isFree = !busyInfo;
+                const teachesSubject = (s.subjects || []).includes(subCode);
+                const sameDept = classDept && s.department === classDept;
+                const currentHours = avail.weeklyHours[sId] || 0;
+                return { staff: s, sId, busyInfo, isFree, teachesSubject, sameDept, currentHours };
+            });
+
+            staffEntries.sort((a, b) => {
+                if (a.isFree !== b.isFree) return a.isFree ? -1 : 1;
+                if (a.teachesSubject !== b.teachesSubject) return a.teachesSubject ? -1 : 1;
+                if (a.sameDept !== b.sameDept) return a.sameDept ? -1 : 1;
+                return a.staff.name.localeCompare(b.staff.name);
+            });
+
+            let html = '';
+
+            // Always offer Unassigned / ST_DUMMY card cleanly for Dummy or Pending Dept slots
+            const dummyLabel = subCode.startsWith('DUMMY_') ? 'No Faculty Required (Self-Study / Library / Seminar)' : 'Pending Dept / Unassigned (ST_DUMMY)';
+            const isDummySelected = String(selectedStaffId) === 'ST_DUMMY';
+            if (!query || dummyLabel.toLowerCase().includes(query) || 'pending'.includes(query)) {
+                html += `
+                    <div class="cell-staff-option ${isDummySelected ? 'is-selected' : ''}" onclick="selectCellEditStaff('ST_DUMMY')">
+                        <div>
+                            <div style="font-weight:700; font-size:0.88rem; color:var(--text-main);">
+                                <i class="fa-regular fa-circle-dot"></i> ${dummyLabel}
+                            </div>
+                            <div style="font-size:0.76rem; color:var(--text-muted);">Does not occupy any teaching faculty</div>
+                        </div>
+                        <span class="badge badge-cyan" style="font-size:0.74rem;">${isDummySelected ? 'Selected' : 'Optional'}</span>
+                    </div>
+                `;
+            }
+
+            let shownCount = 0;
+            staffEntries.forEach(entry => {
+                const { staff, sId, busyInfo, isFree, teachesSubject, currentHours } = entry;
+                if (freeOnly && !isFree) return;
+                if (query) {
+                    const hay = `${staff.name} ${sId} ${staff.department || ''}`.toLowerCase();
+                    if (!hay.includes(query)) return;
+                }
+                shownCount++;
+
+                const isSelected = String(selectedStaffId) === sId;
+                const isCurrentlyInThisCell = activeTimetable[className]?.[d]?.[p]?.staff_id === sId;
+                const projectedHours = isFree && !isCurrentlyInThisCell ? currentHours + 1 : currentHours;
+                const overLimit = staff.max_hours && projectedHours > staff.max_hours;
+
+                if (isFree) {
+                    html += `
+                        <div class="cell-staff-option ${isSelected ? 'is-selected' : ''}" data-staff-id="${escapeHtmlText(sId)}" onclick="selectCellEditStaff(this.dataset.staffId)">
+                            <div style="min-width:0;">
+                                <div style="font-weight:700; font-size:0.9rem; color:var(--text-main); display:flex; align-items:center; flex-wrap:wrap; gap:0.4rem;">
+                                    <span>${escapeHtmlText(staff.name)} <span style="color:var(--text-muted); font-weight:500;">(${escapeHtmlText(sId)})</span></span>
+                                    ${teachesSubject ? '<span class="badge badge-green" style="font-size:0.7rem;"><i class="fa-solid fa-star"></i> Teaches Subject</span>' : ''}
+                                    ${isCurrentlyInThisCell ? '<span class="badge badge-cyan" style="font-size:0.7rem;">Current Teacher</span>' : ''}
+                                </div>
+                                <div style="font-size:0.78rem; color:var(--text-muted); margin-top:0.15rem;">
+                                    ${escapeHtmlText(staff.department || 'N/A')} &bull; Weekly Load: <strong>${currentHours} / ${staff.max_hours || 30} hrs</strong>
+                                    ${overLimit ? '<span style="color:#d97706; font-weight:600;"> (Will exceed max)</span>' : ''}
+                                </div>
+                            </div>
+                            <span class="badge badge-green" style="font-size:0.75rem; white-space:nowrap;">${isSelected ? '<i class="fa-solid fa-check"></i> Selected' : 'FREE'}</span>
+                        </div>
+                    `;
+                } else {
+                    html += `
+                        <div class="cell-staff-option is-busy" title="Cannot assign — already teaching ${escapeHtmlText(busyInfo.className)} in this period">
+                            <div style="min-width:0;">
+                                <div style="font-weight:700; font-size:0.9rem; color:#991b1b;">
+                                    ${escapeHtmlText(staff.name)} <span style="font-weight:500;">(${escapeHtmlText(sId)})</span>
+                                </div>
+                                <div style="font-size:0.78rem; color:#b91c1c; margin-top:0.15rem;">
+                                    Busy in <strong>${escapeHtmlText(busyInfo.className)}</strong> (${escapeHtmlText(busyInfo.subject_code)}) &bull; Load: ${currentHours}/${staff.max_hours || 30} hrs
+                                </div>
+                            </div>
+                            <span class="badge badge-red" style="font-size:0.74rem; white-space:nowrap;"><i class="fa-solid fa-ban"></i> BUSY</span>
+                        </div>
+                    `;
+                }
+            });
+
+            if (shownCount === 0 && !html) {
+                html = `<div style="text-align:center; padding:1.25rem; color:var(--text-muted); font-size:0.86rem;">No matching staff found.</div>`;
+            }
+            listEl.innerHTML = html;
+        }
+
+        function renderCellEditImpactBanner() {
+            if (!cellEditContext || !activeTimetable) return;
+            const banner = document.getElementById("cell-edit-impact-banner");
+            const saveBtn = document.getElementById("btn-save-cell-edit");
+            if (!banner || !saveBtn) return;
+
+            const { className, d, p, selectedStaffId } = cellEditContext;
+            const subCode = document.getElementById("cell-edit-subject").value;
+
+            if (subCode === '__FREE__') {
+                banner.style.display = "block";
+                banner.style.background = "#eff6ff";
+                banner.style.border = "1px solid #bfdbfe";
+                banner.style.color = "#1e3a8a";
+                banner.innerHTML = `<i class="fa-solid fa-circle-info"></i> Saving will mark <strong>${escapeHtmlText(className)}</strong> (${escapeHtmlText(daysMapName[d])}, Period ${p + 1}) as <strong>FREE</strong> without affecting any other class.`;
+                saveBtn.disabled = false;
+                return;
+            }
+
+            if (selectedStaffId && String(selectedStaffId) !== 'ST_DUMMY') {
+                const clash = isStaffBusyInOtherClass(activeTimetable, selectedStaffId, d, p, className);
+                if (clash) {
+                    banner.style.display = "block";
+                    banner.style.background = "#fef2f2";
+                    banner.style.border = "1px solid #fca5a5";
+                    banner.style.color = "#991b1b";
+                    banner.innerHTML = `<i class="fa-solid fa-triangle-exclamation"></i> <strong>Conflict Prevented:</strong> This staff member is already teaching <strong>${escapeHtmlText(clash.className)}</strong> (${escapeHtmlText(clash.subject_code)}) at this time. Select a FREE staff member so other classes stay unaffected.`;
+                    saveBtn.disabled = true;
+                    return;
+                }
+
+                const staffObj = appData.staffs.find(s => String(s.id) === String(selectedStaffId));
+                const avail = computeStaffAvailabilityAtSlot(activeTimetable, d, p, className);
+                const curHrs = avail.weeklyHours[String(selectedStaffId)] || 0;
+                const prevSlot = activeTimetable[className]?.[d]?.[p];
+                const wasHere = prevSlot && String(prevSlot.staff_id) === String(selectedStaffId);
+                const newHrs = wasHere ? curHrs : curHrs + 1;
+                const maxHrs = staffObj ? (staffObj.max_hours || 30) : 30;
+
+                // Soft daily rule notices for manual single-slot assignment
+                const extraNotices = [];
+                const targetSub = appData.subjects.find(s => s.code === subCode);
+                const targetSubName = (targetSub?.name || '').toLowerCase();
+                const targetIsLab = targetSub?.type === 'Lab';
+                const targetIsLang = targetSubName.includes('tamil') || targetSubName.includes('english');
+
+                for (let pIdx = 0; pIdx < 5; pIdx++) {
+                    if (pIdx === p) continue;
+                    const dayOther = activeTimetable[className]?.[d]?.[pIdx];
+                    if (!dayOther) continue;
+                    const otherName = (dayOther.subject_name || '').toLowerCase();
+                    if (targetIsLang && (otherName.includes('tamil') || otherName.includes('english')) && dayOther.subject_code === subCode) {
+                        extraNotices.push(`${escapeHtmlText(targetSub.name)} already appears on ${escapeHtmlText(daysMapName[d])} (Period ${pIdx + 1}).`);
+                        break;
+                    }
+                    if (targetIsLab && dayOther.subject_type === 'Lab' && dayOther.subject_code !== subCode) {
+                        extraNotices.push(`Another Lab (${escapeHtmlText(dayOther.subject_code)}) is already scheduled on ${escapeHtmlText(daysMapName[d])}.`);
+                        break;
+                    }
+                }
+                if (!wasHere && prevSlot && prevSlot.staff_id && String(prevSlot.staff_id) !== 'ST_DUMMY') {
+                    extraNotices.push(`Replaces ${escapeHtmlText(prevSlot.staff_name)} (-1h) &rarr; ${escapeHtmlText(staffObj ? staffObj.name : selectedStaffId)} (+1h) in generated timetable; saved Syllabus defaults stay unchanged.`);
+                }
+
+                const noticeHtml = extraNotices.length > 0
+                    ? `<div style="margin-top:0.4rem; font-size:0.79rem; opacity:0.92;"><i class="fa-solid fa-circle-info"></i> ${extraNotices.join(' ')}</div>`
+                    : '';
+
+                banner.style.display = "block";
+                if (staffObj && newHrs > maxHrs) {
+                    banner.style.background = "#fffbeb";
+                    banner.style.border = "1px solid #fcd34d";
+                    banner.style.color = "#92400e";
+                    banner.innerHTML = `<i class="fa-solid fa-triangle-exclamation"></i> <strong>No Clashes</strong>, but weekly workload for <strong>${escapeHtmlText(staffObj.name)}</strong> will be <strong>${newHrs} / ${maxHrs} max hrs</strong>. Other classes remain unaffected.${noticeHtml}`;
+                } else {
+                    banner.style.background = "#f0fdf4";
+                    banner.style.border = "1px solid #86efac";
+                    banner.style.color = "#166534";
+                    banner.innerHTML = `<i class="fa-solid fa-shield-check"></i> <strong>Conflict-Free Change:</strong> 0 clashes with other classes. Weekly load for <strong>${escapeHtmlText(staffObj ? staffObj.name : selectedStaffId)}</strong>: ${newHrs} / ${maxHrs} hrs.${noticeHtml}`;
+                }
+                saveBtn.disabled = false;
+            } else {
+                banner.style.display = "block";
+                banner.style.background = "#eff6ff";
+                banner.style.border = "1px solid #bfdbfe";
+                banner.style.color = "#1e3a8a";
+                banner.innerHTML = `<i class="fa-solid fa-circle-info"></i> Assigned without binding a real staff member (0 staff conflicts).`;
+                saveBtn.disabled = false;
+            }
+        }
+
+        function applyTimetableCellEdit() {
+            if (!cellEditContext || !activeTimetable) return;
+            const { className, d, p, selectedStaffId } = cellEditContext;
+            const subCode = document.getElementById("cell-edit-subject").value;
+
+            if (subCode !== '__FREE__' && selectedStaffId && String(selectedStaffId) !== 'ST_DUMMY') {
+                const clash = isStaffBusyInOtherClass(activeTimetable, selectedStaffId, d, p, className);
+                if (clash) {
+                    alert(`Cannot assign this staff member because they are already teaching '${clash.className}' during this exact period.`);
+                    return;
+                }
+            }
+
+            pushTimetableUndoSnapshot();
+
+            if (subCode === '__FREE__') {
+                activeTimetable[className][d][p] = null;
+            } else {
+                const dummyDefaults = {
+                    'DUMMY_SS': { code: 'DUMMY_SS', name: 'Self-Study', type: 'Theory' },
+                    'DUMMY_LB': { code: 'DUMMY_LB', name: 'Library', type: 'Theory' },
+                    'DUMMY_SM': { code: 'DUMMY_SM', name: 'Seminar', type: 'Theory' }
+                };
+                const subObj = appData.subjects.find(s => s.code === subCode) || dummyDefaults[subCode] || {
+                    code: subCode,
+                    name: activeTimetable[className]?.[d]?.[p]?.subject_name || subCode,
+                    type: activeTimetable[className]?.[d]?.[p]?.subject_type || 'Theory'
+                };
+
+                let finalStaffId = selectedStaffId || 'ST_DUMMY';
+                let finalStaffName = 'Pending Dept';
+                if (finalStaffId === 'ST_DUMMY') {
+                    finalStaffName = subCode.startsWith('DUMMY_') ? 'N/A' : 'Pending Dept';
+                } else {
+                    const staffObj = appData.staffs.find(s => String(s.id) === String(finalStaffId));
+                    finalStaffName = staffObj ? staffObj.name : finalStaffId;
+                }
+
+                activeTimetable[className][d][p] = {
+                    subject_code: subObj.code,
+                    subject_name: subObj.name,
+                    subject_type: subObj.type || 'Theory',
+                    staff_id: finalStaffId,
+                    staff_name: finalStaffName
+                };
+            }
+
+            persistLiveTimetableContainers();
+            closeModal('modal-edit-timetable-cell');
+            renderTimetableGrid();
+            saveConfig(null, "EDIT_TIMETABLE_SLOT", `Manually updated ${className} (${daysMapName[d]} P${p + 1})`);
+            showToast(`Updated <strong>${escapeHtmlText(className)}</strong> (${escapeHtmlText(daysMapName[d])} Period ${p + 1}) without affecting other classes!`, "success");
+        }
+
+        function renderCellEditSwapList() {
+            if (!cellEditContext || !activeTimetable) return;
+            const { className, d, p } = cellEditContext;
+            const safeOnly = document.getElementById("cell-edit-safe-swaps-only").checked;
+            const listEl = document.getElementById("cell-edit-swap-list");
+            const classSchedule = activeTimetable[className];
+            if (!classSchedule) return;
+
+            const srcSlot = classSchedule[d]?.[p] || null;
+            const srcStaffId = srcSlot?.staff_id ? String(srcSlot.staff_id) : null;
+
+            const isSlotPinned = (dayIdx, perIdx) => (appData.fixed_slots || []).some(fs =>
+                parseInt(fs.day, 10) === dayIdx &&
+                parseInt(fs.period, 10) === perIdx &&
+                (fs.term === 'all' || !fs.term || fs.term === currentTimetableTerm) &&
+                (fs.class_name === className || fs.class_name === 'ALL')
+            );
+            const srcPinned = isSlotPinned(d, p);
+
+            let html = '';
+            let safeSwapCount = 0;
+
+            for (let d2 = 0; d2 < 6; d2++) {
+                for (let p2 = 0; p2 < 5; p2++) {
+                    if (d2 === d && p2 === p) continue;
+                    const dstSlot = classSchedule[d2]?.[p2] || null;
+                    const dstStaffId = dstSlot?.staff_id ? String(dstSlot.staff_id) : null;
+
+                    const conflicts = [];
+                    if (srcStaffId && srcStaffId !== 'ST_DUMMY' && srcStaffId !== dstStaffId) {
+                        const clashAtDst = isStaffBusyInOtherClass(activeTimetable, srcStaffId, d2, p2, className);
+                        if (clashAtDst) {
+                            conflicts.push(`${srcSlot.staff_name} busy in ${clashAtDst.className} at ${daysMapName[d2]} P${p2 + 1}`);
+                        }
+                    }
+                    if (dstStaffId && dstStaffId !== 'ST_DUMMY' && dstStaffId !== srcStaffId) {
+                        const clashAtSrc = isStaffBusyInOtherClass(activeTimetable, dstStaffId, d, p, className);
+                        if (clashAtSrc) {
+                            conflicts.push(`${dstSlot.staff_name} busy in ${clashAtSrc.className} at ${daysMapName[d]} P${p + 1}`);
+                        }
+                    }
+
+                    const isSafe = conflicts.length === 0;
+                    if (isSafe) safeSwapCount++;
+                    if (safeOnly && !isSafe) continue;
+
+                    const dstPinned = isSlotPinned(d2, p2);
+                    const hasPinWarning = srcPinned || dstPinned;
+
+                    const dstText = dstSlot
+                        ? `<strong>${escapeHtmlText(dstSlot.subject_code)}</strong> — ${escapeHtmlText(dstSlot.subject_name)} (${escapeHtmlText(dstSlot.staff_name)})`
+                        : `<span style="font-style:italic; color:#64748b;">FREE SLOT</span>`;
+
+                    html += `
+                        <div class="cell-swap-row ${isSafe ? 'is-safe' : 'is-conflict'}">
+                            <div style="min-width:0; flex:1;">
+                                <div style="font-weight:700; font-size:0.86rem; color:var(--text-main);">
+                                    ${escapeHtmlText(daysMapName[d2])} &bull; ${escapeHtmlText(periodMapName[p2] || `Period ${p2 + 1}`)}
+                                    ${isSafe
+                                        ? '<span class="badge badge-green" style="font-size:0.7rem; margin-left:0.35rem;">Safe Swap (0 Clashes)</span>'
+                                        : '<span class="badge badge-red" style="font-size:0.7rem; margin-left:0.35rem;">Conflict</span>'}
+                                    ${hasPinWarning ? '<span class="badge" style="background:#fef3c7; color:#92400e; font-size:0.7rem; margin-left:0.25rem;"><i class="fa-solid fa-lock"></i> Fixed Slot</span>' : ''}
+                                </div>
+                                <div style="font-size:0.82rem; color:var(--text-main); margin-top:0.2rem;">${dstText}</div>
+                                ${!isSafe ? `<div style="font-size:0.76rem; color:#b91c1c; margin-top:0.2rem;"><i class="fa-solid fa-ban"></i> ${escapeHtmlText(conflicts.join(' | '))}</div>` : ''}
+                            </div>
+                            ${isSafe
+                                ? `<button type="button" class="btn btn-success" style="padding:0.42rem 0.85rem; font-size:0.8rem; white-space:nowrap;" onclick="executeSafeSlotSwap(${d2}, ${p2}, ${hasPinWarning})"><i class="fa-solid fa-right-left"></i> Swap Here</button>`
+                                : `<button type="button" class="btn btn-secondary" disabled style="padding:0.42rem 0.85rem; font-size:0.8rem; opacity:0.55; cursor:not-allowed;">Blocked</button>`}
+                        </div>
+                    `;
+                }
+            }
+
+            if (!html) {
+                html = `<div style="text-align:center; padding:1.5rem; color:var(--text-muted); font-size:0.86rem;">
+                    No 100% clash-free same-class swaps found for this slot (total safe swaps: ${safeSwapCount}). Uncheck <strong>Safe Swaps Only</strong> to view teacher clash reasons, or use <strong>Assign Free Staff</strong> instead.
+                </div>`;
+            }
+            listEl.innerHTML = html;
+        }
+
+        function executeSafeSlotSwap(d2, p2, hasPinWarning = false) {
+            if (!cellEditContext || !activeTimetable) return;
+            const { className, d, p } = cellEditContext;
+            if (hasPinWarning && !confirm("One of these slots is locked in Fixed Slots. Proceed with swapping these two periods inside this class?")) {
+                return;
+            }
+
+            pushTimetableUndoSnapshot();
+
+            const sched = activeTimetable[className];
+            const temp = sched[d][p];
+            sched[d][p] = sched[d2][p2];
+            sched[d2][p2] = temp;
+
+            persistLiveTimetableContainers();
+            closeModal('modal-edit-timetable-cell');
+            renderTimetableGrid();
+            saveConfig(null, "SWAP_TIMETABLE_SLOTS", `Swapped ${className}: ${daysMapName[d]} P${p + 1} <-> ${daysMapName[d2]} P${p2 + 1}`);
+            showToast(`Safely swapped <strong>${escapeHtmlText(daysMapName[d])} P${p + 1}</strong> &harr; <strong>${escapeHtmlText(daysMapName[d2])} P${p2 + 1}</strong> in ${escapeHtmlText(className)} (0 clashes)!`, "success");
         }
 
         // Download excel/pdf files
