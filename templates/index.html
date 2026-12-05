@@ -67,6 +67,11 @@
             scrollbar-color: var(--secondary-color) var(--bg-color);
         }
 
+        html {
+            max-width: 100%;
+            overflow-x: clip;
+        }
+
         body {
             background-color: var(--bg-color);
             background-image: 
@@ -74,9 +79,11 @@
                 radial-gradient(at 100% 100%, rgba(139, 92, 246, 0.05) 0px, transparent 50%);
             color: var(--text-main);
             min-height: 100vh;
+            width: 100%;
+            max-width: 100%;
             display: flex;
             flex-direction: column;
-            overflow-x: hidden;
+            overflow-x: clip;
             -webkit-font-smoothing: antialiased;
         }
 
@@ -279,6 +286,7 @@
             flex: 1;
             display: flex;
             width: 100%;
+            min-width: 0;
             max-width: 1650px;
             margin: 0 auto;
             padding: 2rem;
@@ -346,6 +354,8 @@
         /* Main Content Workspace */
         .main-content {
             flex: 1;
+            min-width: 0;
+            max-width: 100%;
             background: var(--card-bg);
             border: 1px solid rgba(226, 232, 240, 0.9);
             border-radius: 24px;
@@ -358,6 +368,8 @@
         /* Tab Content Control */
         .tab-content {
             display: none;
+            min-width: 0;
+            max-width: 100%;
             animation: fadeIn 0.25s cubic-bezier(0.16, 1, 0.3, 1) forwards;
         }
 
@@ -4732,8 +4744,30 @@
                 const sub = appData.subjects.find(s => s.code === code);
                 nameInput.value = sub.name;
                 deptSelect.value = sub.department;
+                if (!deptSelect.value && deptSelect.options.length > 0) deptSelect.selectedIndex = 0;
                 typeSelect.value = sub.type;
-                semSelect.value = sub.semester || "UG 1st year odd";
+                if (!typeSelect.value && typeSelect.options.length > 0) typeSelect.selectedIndex = 0;
+                const rawSem = String(sub.semester || "UG 1st year odd").trim();
+                const normSem = rawSem
+                    .replace(/\b1\s+year\b/i, "1st year")
+                    .replace(/\b2\s+year\b/i, "2nd year")
+                    .replace(/\b3\s+year\b/i, "3rd year");
+                semSelect.value = normSem;
+                if (!semSelect.value) {
+                    const semOpts = Array.from(semSelect.options);
+                    const matchedOpt = semOpts.find(o => o.value.toLowerCase() === normSem.toLowerCase());
+                    if (matchedOpt) {
+                        semSelect.value = matchedOpt.value;
+                    } else if (rawSem && rawSem !== "N/A") {
+                        const customOpt = document.createElement("option");
+                        customOpt.value = rawSem;
+                        customOpt.innerText = rawSem;
+                        semSelect.appendChild(customOpt);
+                        semSelect.value = rawSem;
+                    } else if (semSelect.options.length > 0) {
+                        semSelect.selectedIndex = 0;
+                    }
+                }
             } else {
                 editMode.value = "false";
                 if (oldCodeInput) oldCodeInput.value = "";
